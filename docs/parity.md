@@ -69,6 +69,7 @@ This checklist is based on the Freelens source at tag `v2.2.0`.
 ### Differences
 
 - Rens corrects the reversed Desired and Current columns in the Freelens Replication Controllers list.
+- Rens sorts Persistent Volumes by Claim too.
 
 ## Details panels
 

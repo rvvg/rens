@@ -291,7 +291,7 @@ pub const PVS: &[Column] = &[
     col("storage-class", "Storage Class", 1.5),
     col("capacity", "Capacity", 0.6),
     col("usage", "Usage", 0.8).right(),
-    col("claim", "Claim", 3.).fixed_order(),
+    col("claim", "Claim", 3.),
     col("age", "Age", 0.4),
     col("status", "Status", 1.),
 ];
