@@ -37,7 +37,7 @@ gh pr create --base develop --fill
 ## Release
 
 The release branch has no commits of its own. `main` then gets no change that `develop` does
-not have, so nothing goes back into `develop`.
+not have, so `develop` only moves forward to the release commit, without a merge.
 
 1. Set the new workspace version in `Cargo.toml` in the last feature branch of the release.
    Run `cargo check` to update `Cargo.lock`. Commit both files and merge the branch into `develop`.
@@ -61,6 +61,17 @@ not have, so nothing goes back into `develop`.
    If a build fails, there is no tag and no release. Fix the problem in `develop` and open the pull
    request again with the same version.
 
+4. Move `develop` to the release commit. Only an administrator can push to `develop`, and only a
+   commit with passing tests.
+
+   ```sh
+   git fetch origin
+   git push origin origin/main:refs/heads/develop
+   ```
+
+   If `develop` has newer work, Git rejects the push. Do not force it: the next release brings
+   `develop` up to date.
+
 ## Hotfix
 
 1. Create the branch from `main`, for example `hotfix/0.2.1`. Commit the fix and the new version.
@@ -73,6 +84,11 @@ not have, so nothing goes back into `develop`.
 
    If this pull request has conflicts, create a branch from `develop`, merge `main` into
    it, and open the pull request from that branch.
+
+## Homebrew
+
+See [Publishing Rens on Homebrew](docs/homebrew.md) for the first publication,
+automatic updates and the requirements for the official cask repository.
 
 ## macOS signature
 
