@@ -234,7 +234,8 @@ impl PreferencesPage {
             }));
             list
         });
-        let sample = cx.new(|cx| ui::yaml_editor(window, cx).default_value(SAMPLE));
+        // With a bounce the end of the text would keep the wheel, and the page would not move.
+        let sample = cx.new(|cx| ui::yaml_editor(window, cx).default_value(SAMPLE).scroll_bounce(false));
         let zoom = cx.new(|_| SliderState::new().min(0.).max((ZOOM_STEPS.len() - 1) as f32).step(1.).default_value(zoom_place(now.zoom())));
         _events.push(cx.subscribe(&zoom, |_, _, event, cx| {
             // The page would move under the pointer during a drag, so only the end of it counts.
