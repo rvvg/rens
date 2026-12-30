@@ -1,28 +1,44 @@
 <div align="center">
 
-<img src="assets/app/rens.png" alt="Rens icon: a rusted letter R in a ship's wheel" width="160">
+<img src="assets/app/rens.png" alt="Rens icon, a rusted letter R in a ship's wheel" width="112">
 
-# Rens
+# Rens — Lightweight Kubernetes Desktop Client
 
-**A native Kubernetes desktop app. The Freelens experience, written in Rust.**
+An open-source alternative to Lens and Freelens for macOS, Linux and Windows.<br>
+Built with Rust and GPUI, without Electron.
 
 [![Release](https://img.shields.io/github/v/release/rvvg/rens)](https://github.com/rvvg/rens/releases/latest)
 [![Tests](https://github.com/rvvg/rens/actions/workflows/release.yml/badge.svg?branch=develop)](https://github.com/rvvg/rens/actions/workflows/release.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
-[Download](#download) · [Features](#features) · [Rens and Freelens](#rens-and-freelens) · [Contributing](CONTRIBUTING.md)
+[Download](#download) · [Features](#features) · [Rens and Freelens](#rens-and-freelens) · [FAQ](#faq) · [Contributing](CONTRIBUTING.md)
 
 </div>
 
-![The pod list of a cluster with CPU, memory, age and status](docs/images/pods.png)
+Browse clusters from your kubeconfig, stream logs from a whole deployment, open a pod
+shell and manage Helm releases. Rens connects directly to the Kubernetes API.
+
+**macOS on Apple Silicon** · [Homebrew](https://github.com/rvvg/homebrew-tap)
+
+```sh
+brew install --cask rvvg/tap/rens
+```
+
+Apple has not notarized Rens. See [installation notes](#download) for Gatekeeper,
+upgrades and manual installs. [Download the Windows ZIP or Linux tarball](https://github.com/rvvg/rens/releases/latest).
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/pods.png">
+  <img src="docs/images/pod-warning.gif" alt="Rens shows an ImagePullBackOff warning for the pod named broken, then shows the same pod as Pending in the demo namespace.">
+</picture>
+
+The [cluster overview](docs/images/overview.png) flags an `ImagePullBackOff` warning.
+The [pod list](docs/images/pods.png) shows the affected pod in the `demo` namespace.
 
 ## Why Rens exists
 
-I have used Lens and its forks for many years. I like the way they show a cluster,
-but I never liked how much memory and CPU they use.
-
-I wanted the same tool as a native app. Now that dream has come true:
-Freelens is rewritten in Rust.
+I've used Lens and its forks for years. I wanted to keep the familiar layout and
+keyboard shortcuts while using less memory and CPU. That's why I built Rens in Rust.
 
 ## Features
 
@@ -35,8 +51,6 @@ Freelens is rewritten in Rust.
 - **Helm:** repositories, charts, installation, upgrades and rollbacks.
 - **Connection loss:** a status bar shows the error and the time of the next attempt. Lists, logs and port forwarding resume without a restart.
 - **Appearance:** the Freelens themes, your own themes, accent colors and zoom.
-
-![The cluster overview with CPU, memory and pod usage](docs/images/overview.png)
 
 ## Rens and Freelens
 
@@ -66,7 +80,17 @@ The Windows and Linux builds pass the automated tests, but nobody has checked th
 windows by hand yet. The [feature checklist](docs/parity.md) lists each feature, its test
 status and every known difference.
 
-### The first start
+## FAQ
+
+### Can I use Rens without kubectl or Helm?
+
+Yes. You can browse resources, read logs and view metrics without either tool.
+Rens uses `kubectl` for operations such as opening a pod shell or draining a node,
+and `helm` for managing charts and releases.
+
+### Can I keep using Freelens or OpenLens after importing my clusters?
+
+Yes. Rens reads the other apps' files and stores its own [settings](#settings) separately.
 
 On its first start, Rens asks what to import:
 
@@ -74,14 +98,14 @@ On its first start, Rens asks what to import:
 - **Freelens** and **OpenLens**: the clusters, hotbars and settings, and the favorites of Freelens. Rens then follows the same kubeconfigs.
   If you choose both, the settings come from Freelens.
 
-You can also choose other files, or start empty. Rens only reads the files of the other apps, so you can keep them.
-Later, **Import** on the Welcome page adds what is missing. It does not change your settings of Rens.
+You can also choose other files or start empty. Later, **Import** on the Welcome page
+adds missing items and preserves your Rens settings.
 
 After that, Rens opens the page, the cluster and the window where you stopped.
 
-### Limited access to a cluster
+### Do I need cluster-admin access?
 
-Rens asks the cluster what your role allows and shows only that:
+No. Rens checks your Kubernetes role and adapts the interface to your permissions.
 
 - Namespaces, kinds and custom resources that you may not list are hidden. So are actions that your role refuses.
 - The namespace filter of each page has only the namespaces where you may list that kind. If you may list services in the
@@ -110,16 +134,12 @@ Download a package and `SHA256SUMS` from [GitHub Releases](https://github.com/rv
 
 | Platform | Package | Getting started |
 | --- | --- | --- |
-| macOS on Apple Silicon | DMG | Use Homebrew or the install script below, or drag Rens from the image to Applications. |
+| macOS on Apple Silicon | DMG | Use Homebrew, run the install script below or drag Rens from the image to Applications. |
 | Windows x64 | ZIP | Extract the archive and run `rens.exe`. The executable is unsigned. Install `kubectl` and `helm` separately and add them to `PATH`. |
 | Linux x64 | tar.gz | Extract the archive and run `./rens` from its directory. The build targets Ubuntu 24.04 with Wayland or X11. |
 
-On Apple Silicon, install Rens from the [Homebrew tap](https://github.com/rvvg/homebrew-tap).
-If you installed it by hand, quit Rens and move the old app out of Applications first.
-
-```sh
-brew install --cask rvvg/tap/rens
-```
+If you installed Rens by hand, quit it and move the old app out of Applications
+before switching to Homebrew with the command at the top of this page.
 
 For updates, quit Rens and run `brew update && brew upgrade --cask rvvg/tap/rens`.
 Apple has not notarized Rens, so Gatekeeper may block the first launch after installation or an update.
