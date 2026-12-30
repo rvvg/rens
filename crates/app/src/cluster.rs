@@ -462,6 +462,17 @@ impl ClusterPane {
         self.leave_drawer(window, cx, |this, _, cx| this.close_drawer(cx));
     }
 
+    /// A click beside the panel closes it. A click that opened another panel or a dialog did its work already.
+    fn click_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(before) = self.drawer.as_ref().map(|d| d.view.entity_id()) else { return };
+        // The events of the click come first.
+        cx.defer_in(window, move |this, window, cx| {
+            if this.drawer.as_ref().is_some_and(|d| d.view.entity_id() == before) && !window.has_active_dialog(cx) {
+                this.ask_close_drawer(window, cx);
+            }
+        });
+    }
+
     fn close_drawer(&mut self, cx: &mut Context<Self>) {
         self.drawer = None;
         if let Some(list) = &self.list {
@@ -583,7 +594,8 @@ impl Render for ClusterPane {
                             .flex()
                             .flex_col()
                             .when(!self.dock.as_ref().is_some_and(|d| d.read(cx).is_full()), |el| {
-                                el.children(self.render_tabs(&cluster, cx)).child(match (&self.list, &self.overview) {
+                                let page = div().id("page").flex_1().min_h_0().flex().flex_col().on_click(cx.listener(|this, _, window, cx| this.click_page(window, cx)));
+                                el.child(page.children(self.render_tabs(&cluster, cx)).child(match (&self.list, &self.overview) {
                                     _ if self.page == favorites::PAGE => self.render_favorites(&cluster, cx).into_any_element(),
                                     (Some(list), _) => div().flex_1().min_h_0().p(px(16.)).child(list.clone()).into_any_element(),
                                     (None, Some(Overview::Cluster(page))) => div().flex_1().min_h_0().child(page.clone()).into_any_element(),
@@ -591,7 +603,7 @@ impl Render for ClusterPane {
                                     (None, None) if self.waits => Self::render_wait(&cluster, cx).into_any_element(),
                                     (None, None) if cluster.kinds.is_empty() && cluster.custom.is_empty() => self.render_nothing(&cluster, cx).into_any_element(),
                                     (None, None) => div().flex_1().p(px(16.)).children(self.log.last().cloned()).into_any_element(),
-                                })
+                                }))
                             })
                             .children(self.dock.clone()),
                     )
