@@ -133,6 +133,8 @@ impl Render for ImportPage {
                     .gap(px(4.))
                     .child(ui::check(title, title, on, cx).on_click(toggle).test_support())
                     .child(div().pl(px(22.)).text_size(px(12.)).text_color(p.text_color_secondary).child(text_of(found, settings)))
+                    // Here the user can still choose the files that Rens does not read.
+                    .children(found.notes.iter().map(|note| div().pl(px(22.)).text_size(px(12.)).text_color(p.text_color_secondary).child(note.clone())))
             })
             .collect();
         let can_import = self.found.iter().any(|f| wanted(&f));

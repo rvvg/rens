@@ -544,6 +544,13 @@ impl State {
             preferences: field_by_field(user.at("/preferences"), "preference", &mut notes),
             ..Default::default()
         };
+        // The page of the import counts the clusters before the user answers, so a read of these files would bring a question of macOS.
+        let (guarded, open): (Vec<_>, Vec<_>) = std::mem::take(&mut state.preferences.sync_kubeconfig_entries).into_iter().partition(|e| is_guarded(&files::expand(&e.file_path)));
+        state.preferences.sync_kubeconfig_entries = open;
+        if !guarded.is_empty() {
+            let paths = guarded.iter().map(|e| e.file_path.as_str()).collect::<Vec<_>>().join(", ");
+            notes.push(format!("macOS protects the folder of these kubeconfigs, so Rens does not read them until you choose them yourself: {paths}"));
+        }
         for cluster in &state.clusters {
             let path = format!("lens-local-storage/{}.json", cluster.id);
             let store = folder.join(path);
@@ -680,6 +687,11 @@ fn field_by_field<T: DeserializeOwned + Default>(value: &Value, what: &str, note
         }
     }
     serde_json::from_value(Value::Object(good)).unwrap_or_default()
+}
+
+/// macOS asks the user before an app reads these folders. It does not ask about a file that the user chooses in a dialog.
+fn is_guarded(path: &Path) -> bool {
+    cfg!(target_os = "macos") && ["Desktop", "Documents", "Downloads"].iter().any(|folder| path.starts_with(files::home().join(folder)))
 }
 
 /// The folder of the settings of an app on this system.
@@ -829,6 +841,18 @@ mod tests {
         std::fs::write(&path, "{").unwrap();
         assert!(State::load(&path).is_err());
         assert!(State::of_app(&dir.0.join("none")).is_none());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_import_does_not_follow_files_that_macos_asks_about() {
+        let dir = TempDir::new("guarded");
+        let downloads = files::home().join("Downloads/a.yaml").display().to_string();
+        let entries = [&downloads, "~/Documents/kube", "~/DownloadsOther/b", "/k"].map(|path| serde_json::json!({"filePath": path}));
+        std::fs::write(dir.0.join("lens-user-store.json"), serde_json::json!({"preferences": {"syncKubeconfigEntries": entries}}).to_string()).unwrap();
+        let (app, notes) = State::of_app(&dir.0).unwrap();
+        assert_eq!(app.preferences.paths(), [files::home().join("DownloadsOther/b"), "/k".into()]);
+        assert!(notes.len() == 1 && notes[0].contains(&downloads) && notes[0].contains("~/Documents/kube"), "{notes:?}");
     }
 
     #[test]
