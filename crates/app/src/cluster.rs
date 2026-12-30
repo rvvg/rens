@@ -465,12 +465,16 @@ impl ClusterPane {
     /// A click beside the panel closes it. A click that opened another panel or a dialog did its work already.
     fn click_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(before) = self.drawer.as_ref().map(|d| d.view.entity_id()) else { return };
-        // The events of the click come first.
-        cx.defer_in(window, move |this, window, cx| {
-            if this.drawer.as_ref().is_some_and(|d| d.view.entity_id() == before) && !window.has_active_dialog(cx) {
-                this.ask_close_drawer(window, cx);
-            }
-        });
+        // All events of the click come first. An overview passes some of them on, so `defer_in` would be too early.
+        cx.spawn_in(window, async move |this, cx| {
+            // Without the window there is no panel.
+            _ = this.update_in(cx, |this, window, cx| {
+                if this.drawer.as_ref().is_some_and(|d| d.view.entity_id() == before) && !window.has_active_dialog(cx) {
+                    this.ask_close_drawer(window, cx);
+                }
+            });
+        })
+        .detach();
     }
 
     fn close_drawer(&mut self, cx: &mut Context<Self>) {
