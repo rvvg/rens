@@ -381,11 +381,11 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("shift-tab", BackTab, Some("Terminal")),
         KeyBinding::new("escape", Escape, Some("Terminal")),
     ]);
-    // Ctrl+C is for the program, so copy and paste have a Shift as in the other terminals.
+    // Ctrl with one of these is for the program, so copy and paste have a Shift as in the other terminals.
     if cfg!(not(target_os = "macos")) {
+        // GPUI Kit copies with the first one in the whole window. The others are shortcuts of the app, with ⌘ on macOS.
+        cx.bind_keys(["ctrl-c", "ctrl-w", "ctrl-r", "ctrl-q", "ctrl-[", "ctrl-]"].map(|key| KeyBinding::new(key, NoAction, Some("Terminal"))));
         cx.bind_keys([
-            // GPUI Kit copies with it in the whole window.
-            KeyBinding::new("ctrl-c", NoAction, Some("Terminal")),
             KeyBinding::new("ctrl-shift-c", Copy, Some("Terminal")),
             KeyBinding::new("ctrl-shift-v", Paste, Some("Terminal")),
         ]);
@@ -818,16 +818,17 @@ mod tests {
     /// ⌘C and ⌘V do this on macOS.
     #[cfg(all(unix, not(target_os = "macos")))]
     #[gpui_kit::test]
-    fn the_keys_copy_paste_and_interrupt(cx: &mut gpui_kit::TestAppContext) {
+    fn the_keys_copy_paste_and_reach_the_program(cx: &mut gpui_kit::TestAppContext) {
         use alacritty_terminal::index::{Column, Line, Point, Side};
         use alacritty_terminal::selection::{Selection, SelectionType};
-        use gpui_kit::{AppContext, ClipboardItem, Focusable, test::TestWindowExt};
+        use gpui_kit::{ClipboardItem, Focusable, prelude::*, test::TestWindowExt};
 
         struct Holder(gpui_kit::Entity<super::Terminal>);
 
         impl gpui_kit::Render for Holder {
             fn render(&mut self, _: &mut gpui_kit::Window, _: &mut gpui_kit::Context<Self>) -> impl gpui_kit::IntoElement {
-                self.0.clone()
+                // As in the dock, where Ctrl+W closes the tab.
+                gpui_kit::div().size_full().key_context("Dock").on_action(|_: &crate::dock::CloseTab, _, _| ()).child(self.0.clone())
             }
         }
 
@@ -872,8 +873,10 @@ mod tests {
         term.lock().selection = Some(selection);
         assert_eq!(press("ctrl-shift-c").as_deref(), Some("ready"));
 
-        press("ctrl-c");
-        wait("^C");
+        for (key, shown) in [("ctrl-c", "^C"), ("ctrl-w", "^C^W"), ("ctrl-r", "^W^R"), ("ctrl-q", "^R^Q"), ("ctrl-[", "^Q^["), ("ctrl-]", "^[^]")] {
+            press(key);
+            wait(shown);
+        }
 
         cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_string("pasted".into())));
         let mut press = |key: &str| {

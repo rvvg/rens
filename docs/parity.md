@@ -183,6 +183,7 @@ All actions were tested through the UI on a kind cluster.
 ### Differences
 
 - On Linux and Windows, Ctrl+Shift+C and Ctrl+Shift+V copy and paste in a terminal. Freelens opens the catalog with Ctrl+Shift+C.
+- On Linux and Windows, Ctrl with W, R, Q, `[` or `]` goes to the program in a terminal. Outside a terminal they are shortcuts of the app.
 - The terminal does not forward mouse events to programs or support input via an IME.
 - Shell sessions in Windows containers are unsupported.
 - Log selection covers whole lines.
