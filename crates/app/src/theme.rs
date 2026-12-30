@@ -25,6 +25,39 @@ pub fn mono(name: &str, cx: &App) -> SharedString {
     found.map_or_else(|| MONO.into(), Into::into)
 }
 
+/// The names of the installed font families with characters of one width, without the one of Rens.
+pub fn mono_fonts(cx: &App) -> Task<Vec<String>> {
+    let system = cx.text_system().clone();
+    #[cfg(target_os = "macos")]
+    let flagged = flagged();
+    cx.background_spawn(async move {
+        let missing = system.resolve_font(&font("rens: no such font"));
+        let is_mono = |name: &str| {
+            let id = system.resolve_font(&font(name.to_owned()));
+            let width = |c| system.advance(id, px(100.), c).map(|size| f32::from(size.width));
+            id != missing && matches!((width('i'), width('W'), width('0')), (Ok(i), Ok(w), Ok(zero)) if zero > 0. && (i - w).abs() < 0.5 && (i - zero).abs() < 0.5)
+        };
+        let mut names = system.all_font_names();
+        names.retain(|name| name != MONO && !name.starts_with('.'));
+        // GPUI keeps each font that it measures in memory, and macOS has hundreds. So macOS names the fonts, and only the ones that it can miss are measured.
+        // shortcut: macOS does not mark each such font, and one with an unusual name is not in the list. Measure all fonts when somebody misses one.
+        #[cfg(target_os = "macos")]
+        names.retain(|name| flagged.contains(name) || ["mono", "code", "nerd", "fixed", "term", "consol"].iter().any(|part| name.to_lowercase().contains(part)) && is_mono(name));
+        #[cfg(not(target_os = "macos"))]
+        names.retain(|name| is_mono(name));
+        names
+    })
+}
+
+/// The families that macOS knows as fonts with characters of one width.
+#[cfg(target_os = "macos")]
+fn flagged() -> std::collections::HashSet<String> {
+    use objc2_app_kit::{NSFont, NSFontManager, NSFontTraitMask};
+    let Some(main) = objc2::MainThreadMarker::new() else { return Default::default() };
+    let fonts = NSFontManager::sharedFontManager(main).availableFontNamesWithTraits(NSFontTraitMask::FixedPitchFontMask);
+    fonts.into_iter().flatten().filter_map(|name| Some(NSFont::fontWithName_size(&name, 12.)?.familyName()?.to_string())).collect()
+}
+
 pub struct ActiveTheme {
     colors: Rc<Palette<Hsla>>,
     pub terminal: TerminalPalette<Hsla>,
