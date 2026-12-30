@@ -106,6 +106,10 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-.", NextTab, Some("Dock")),
         KeyBinding::new("ctrl-,", PreviousTab, Some("Dock")),
     ]);
+    // In a terminal Ctrl+W deletes a word.
+    if cfg!(not(target_os = "macos")) {
+        cx.bind_keys([KeyBinding::new("ctrl-shift-w", CloseTab, Some("Terminal"))]);
+    }
 }
 
 #[derive(Clone, Copy)]
