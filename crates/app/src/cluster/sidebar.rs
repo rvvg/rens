@@ -59,7 +59,37 @@ impl Child {
     }
 }
 
-/// The pages of a group that show no kind of the API. A page without its kinds is not there.
+/// What the role of the user means for a page.
+#[derive(Debug, PartialEq)]
+pub(super) enum Gate {
+    Open,
+    /// Rens cannot tell yet.
+    Wait,
+    /// The role does not allow this kind, which the page needs.
+    Refused(ApiResource),
+    /// The cluster does not have what the page shows.
+    Missing,
+}
+
+pub(super) fn gate(cluster: &Cluster, page: &str) -> Gate {
+    // One of these kinds is enough for the page. The first one gives the error.
+    let needs: Vec<_> = match page {
+        CHARTS | favorites::PAGE => return Gate::Open,
+        CLUSTER => cluster.served("", "Node").into_iter().collect(),
+        FORWARDS => cluster.served("", "Pod").into_iter().collect(),
+        RELEASES => [cluster.helm_storage(), "Secret"].into_iter().filter_map(|kind| cluster.served("", kind)).collect(),
+        WORKLOADS => cluster.served("", "Pod").into_iter().chain(cluster.all_kinds().iter().filter(|kind| kind.menu == Menu::Workloads).map(|kind| &kind.api)).collect(),
+        page => page.split_once('/').and_then(|(group, kind)| cluster.served(group, kind)).into_iter().collect(),
+    };
+    match needs.first() {
+        None => Gate::Missing,
+        Some(_) if needs.iter().any(|api| cluster.may_list(api)) => Gate::Open,
+        Some(first) if needs.iter().all(|api| cluster.is_refused(api)) => Gate::Refused((*first).clone()),
+        Some(_) => Gate::Wait,
+    }
+}
+
+/// The pages of a group that show no kind of the API. A page whose kinds the cluster does not have is not there.
 pub(super) fn own_pages(cluster: &Cluster, menu: Menu) -> impl Iterator<Item = (&'static str, &'static str)> {
     let pages: &[(&str, &str)] = match menu {
         Menu::Workloads => &[(WORKLOADS, "Overview")],
@@ -67,17 +97,7 @@ pub(super) fn own_pages(cluster: &Cluster, menu: Menu) -> impl Iterator<Item = (
         Menu::Helm => &[(CHARTS, "Charts"), (RELEASES, "Releases")],
         _ => &[],
     };
-    let has = |kind: &str| cluster.kind("", kind).is_some();
-    pages.iter().copied().filter(move |(page, _)| match *page {
-        WORKLOADS => has_workloads(cluster),
-        FORWARDS => has("Pod"),
-        RELEASES => cluster.can_list_helm_releases(),
-        _ => true,
-    })
-}
-
-pub(super) fn has_workloads(cluster: &Cluster) -> bool {
-    cluster.kinds.iter().any(|kind| kind.menu == Menu::Workloads)
+    pages.iter().copied().filter(|(page, _)| gate(cluster, page) != Gate::Missing)
 }
 
 impl ClusterPane {
@@ -94,7 +114,7 @@ impl ClusterPane {
         let settings = store(cx).read(cx).settings(&self.entry.id).preferences;
         let name = display_name(&settings.cluster_name, &self.entry);
         let of = |menu: Menu| -> Vec<Child> {
-            let kinds = cluster.kinds.iter().filter(|k| k.menu == menu);
+            let kinds = cluster.all_kinds().iter().filter(|k| k.menu == menu);
             kinds.map(|k| Child::page(key(&k.api.group, &k.api.kind), k.title.to_string())).collect()
         };
         let (blue, primary) = (p.blue, p.primary);
@@ -106,7 +126,7 @@ impl ClusterPane {
             let icon = ui::material("star", ui::ICON_SMALL).into_any_element();
             items.push((FAVORITES, "Favorites".into(), self.render_item(FAVORITES.into(), icon, "Favorites".into(), favorites, &starred, cx)));
         }
-        if cluster.kind("", "Node").is_some() {
+        if cluster.served("", "Node").is_some() {
             let icon = ui::svg_icon("kube", ui::ICON_SMALL).text_color(if self.page == CLUSTER { p.sidebar_active_color } else { p.text_color_secondary });
             items.push(("sidebar-item-cluster-overview", "Cluster".into(), self.render_item(CLUSTER.into(), icon.into_any_element(), "Cluster".into(), Vec::new(), &starred, cx)));
         }
@@ -127,7 +147,7 @@ impl ClusterPane {
             }
             if menu == Menu::Custom {
                 let mut last = "";
-                for custom in &cluster.custom {
+                for custom in cluster.all_custom() {
                     let group = custom.api.group.as_str();
                     let id = format!("group:{group}");
                     let page = key(group, &custom.api.kind);
@@ -228,13 +248,13 @@ impl ClusterPane {
     pub(super) fn render_tabs(&self, cluster: &Cluster, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         let page_of = |k: &Arc<Kind>| key(&k.api.group, &k.api.kind);
         let own = [Menu::Workloads, Menu::Network, Menu::Helm].into_iter().find(|menu| own_pages(cluster, *menu).any(|(page, _)| page == self.page));
-        let menu = own.or_else(|| cluster.kinds.iter().find(|k| page_of(k) == self.page).map(|k| k.menu))?;
+        let menu = own.or_else(|| cluster.all_kinds().iter().find(|k| page_of(k) == self.page).map(|k| k.menu))?;
         if matches!(menu, Menu::Top | Menu::Custom) {
             return None;
         }
         let p = pal(cx);
         let (active, line) = (p.layout_tabs_active_color, p.primary);
-        let kinds = cluster.kinds.iter().filter(|k| k.menu == menu).map(|kind| (page_of(kind), SharedString::from(kind.title.to_string())));
+        let kinds = cluster.all_kinds().iter().filter(|k| k.menu == menu).map(|kind| (page_of(kind), SharedString::from(kind.title.to_string())));
         let mut pages: Vec<(String, SharedString)> = own_pages(cluster, menu).map(|(page, title)| (page.into(), title.into())).collect();
         if menu == Menu::Workloads { pages.extend(kinds) } else { drop(pages.splice(0..0, kinds)) }
         let tabs: Vec<_> = pages

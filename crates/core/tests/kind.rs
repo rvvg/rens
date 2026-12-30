@@ -48,7 +48,7 @@ fn connects_and_lists_every_kind() {
                             assert!(rows.iter().all(|r| r.cells.len() == kind.columns.len()), "{kind:?}");
                             break (kind.clone(), rows);
                         }
-                        Update::Failed(_, e) => panic!("{kind:?}: {e}"),
+                        Update::Failed(_, e, _) => panic!("{kind:?}: {e}"),
                         _ => panic!("{kind:?}: no list"),
                     }
                 }
@@ -176,7 +176,7 @@ fn pages_and_rows_have_the_same_objects() {
             match soon(list.next()).await {
                 Update::Change(rows, _) => early.extend(rows.iter().map(|r| r.uid.clone())),
                 Update::Reset(None, rows) => break rows,
-                Update::Failed(_, e) => panic!("{e}"),
+                Update::Failed(_, e, _) => panic!("{e}"),
                 _ => panic!("no list"),
             }
         };

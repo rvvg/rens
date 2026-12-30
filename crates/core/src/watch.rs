@@ -377,9 +377,10 @@ pub(crate) fn start_list<T: Item>(client: Client, kind: Arc<Kind>, query: Query,
                 // The app says itself that the connection is lost. The rows stay, and the watcher goes on later.
                 Err(error) if !first && lost(&error) => continue,
                 Err(error) => {
+                    let is_forbidden = code(&error) == Some(403);
                     let text = describe(error);
                     warn!(scope = scope.as_deref(), error = text, "cannot read the list");
-                    Update::Failed(scope, text)
+                    Update::Failed(scope, text, is_forbidden)
                 }
             };
             first = false;
@@ -614,7 +615,7 @@ mod tests {
                             assert_eq!(scope.as_deref(), Some("a"));
                             resets += 1;
                         }
-                        Update::Failed(scope, _) => assert_eq!((scope.as_deref(), other), (Some("bad"), "bad")),
+                        Update::Failed(scope, ..) => assert_eq!((scope.as_deref(), other), (Some("bad"), "bad")),
                         _ => panic!("the list is not complete"),
                     }
                 }
