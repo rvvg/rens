@@ -261,13 +261,15 @@ impl Check {
     }
 
     /// Asks until the end, or starts no new question after `end`. The requests on their way still finish, or a slow server would never tell anything.
+    /// One question always starts, or a slow computer would never come to an end.
     /// `false` means that the connection is lost. Then the questions without an answer stay for the next time.
     pub(crate) async fn run(&mut self, focus: Option<&ApiResource>, end: Option<Instant>) -> Result<bool> {
         let focus = self.place(focus);
         let is_time = || end.is_none_or(|end| Instant::now() < end);
+        let mut has_started = false;
         loop {
             let questions = self.questions(focus);
-            if questions.is_empty() || !is_time() {
+            if questions.is_empty() || has_started && !is_time() {
                 return Ok(true);
             }
             let number = self.connection.number();
@@ -283,7 +285,7 @@ impl Check {
                     (question, answer)
                 }
             };
-            let mut all = futures::stream::iter(requests).take_while(|_| std::future::ready(is_time())).map(one).buffer_unordered(AT_ONCE);
+            let mut all = futures::stream::iter(requests).take_while(|_| std::future::ready(!std::mem::replace(&mut has_started, true) || is_time())).map(one).buffer_unordered(AT_ONCE);
             let mut failed = Vec::new();
             while let Some((question, answer)) = all.next().await {
                 match optional(answer, true) {
@@ -809,12 +811,14 @@ pub(crate) mod tests {
     fn all_namespaces_do_not_show_before_the_end() {
         // The role has only the services, so at the end they open all namespaces.
         let (client, _) = server(|_| told(&[rule(&["services"], &["list"])], true), |_, resource, _| Some(resource == "services"));
-        let mut check = start(&client, &many(100), &all_kinds()).unwrap();
+        let mut check = start(&client, &many(3), &all_kinds()).unwrap();
         let mut steps = 0;
         while check.is_needed(None) {
+            // The time is always over, as on a slow computer, and each step still gets an answer.
+            assert!(steps < 1000, "the check does not go on");
             let access = check.access();
             assert!(!access.shows("n1") && access.checking().is_some());
-            RUNTIME.block_on(check.run(None, Some(Instant::now() + Duration::from_millis(1)))).unwrap();
+            RUNTIME.block_on(check.run(None, Some(Instant::now()))).unwrap();
             steps += 1;
         }
         assert!(steps > 1 && check.access().shows("n1"));
