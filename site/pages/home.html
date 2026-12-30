@@ -1,0 +1,49 @@
+<section class="hero wrap">
+  <a class="release" href="{{release}}"><i></i>{{tag}} <span>Release notes</span>{{arrow}}</a>
+  <h1>Kubernetes on your desktop<span>.</span></h1>
+  <p>Rens is a lightweight, open-source Kubernetes client built with Rust.
+    Explore clusters, stream logs and manage Helm releases in one native app.</p>
+  <div class="actions">
+    <a class="button" href="install/">{{download}} Download Rens</a>
+    <div class="command"><code>brew install --cask rvvg/tap/rens</code><button aria-label="Copy Homebrew command" title="Copy Homebrew command">{{copy}}</button></div>
+  </div>
+  <p class="platforms"><a href="install/#macos">macOS</a><i></i><a href="install/#windows">Windows</a><i></i><a href="install/#linux">Linux</a></p>
+</section>
+<section class="viewer wrap" aria-label="Application screenshots">
+  <div class="bar">
+    <div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
+    <div class="switch" role="group" aria-label="Preview">
+      <button aria-pressed="true" data-view="overview">{{grid}} Cluster overview</button>
+      <button aria-pressed="false" data-view="pods">{{box}} Pods</button>
+    </div>
+    <a class="expand" href="assets/overview.png" aria-label="Enlarge screenshot" title="Enlarge screenshot">{{expand}}</a>
+  </div>
+  <img id="preview" src="assets/overview.png" width="2880" height="1802" fetchpriority="high" alt="Cluster overview showing CPU and memory usage, pod capacity and two warnings">
+</section>
+<dialog aria-label="Full screenshot">
+  <button aria-label="Close preview">{{close}}</button>
+  <img alt="">
+</dialog>
+<section id="features" class="wrap block">
+  <div class="label">Features</div>
+  <h2>From a warning to a working pod.</h2>
+  <div class="columns">
+    <div>{{box}}<h3>Find the workload</h3><p>Filter pods by namespace and inspect events, CPU and memory. Rens checks your role to show the resources you can access.</p></div>
+    <div>{{logs}}<h3>See what went wrong</h3><p>Follow logs across a deployment, read the previous container’s output or open a shell in a pod. Log streams resume after a disconnect.</p></div>
+    <div>{{layers}}<h3>Make the change</h3><p>Edit YAML, restart a deployment or roll back a Helm release. If someone edits the same field, review both versions before saving.</p></div>
+  </div>
+  <a class="textlink" href="docs/">Connect your first cluster {{arrow}}</a>
+</section>
+<section class="wrap block split">
+  <div>
+    <div class="label">Switching clients</div>
+    <h2>Bring your clusters<br>with you.</h2>
+    <p>Start from your kubeconfig or import your existing setup from Freelens or OpenLens. Rens keeps its own settings separate.</p>
+  </div>
+  <div class="list">
+    <a href="lens-alternative/">An alternative to Lens {{arrow}}</a>
+    <a href="rens-vs-freelens/">Rens vs Freelens {{arrow}}</a>
+    <a href="rens-vs-openlens/">Moving from OpenLens {{arrow}}</a>
+    <a href="benchmarks/">Memory and performance {{arrow}}</a>
+  </div>
+</section>

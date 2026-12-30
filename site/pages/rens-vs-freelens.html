@@ -1,0 +1,23 @@
+<article>
+  <div class="label"><a href="../lens-alternative/">Compare clients</a></div>
+  <h1>Rens vs Freelens</h1>
+  <p>Rens keeps the familiar Freelens layout, themes and keyboard shortcuts. It has a separate Rust codebase and uses GPUI to render the desktop interface.</p>
+  <table>
+    <thead><tr><th>Feature</th><th>Rens</th><th>Freelens 2.2.0</th></tr></thead>
+    <tbody>
+      <tr><th>Interface</th><td>Rust and GPUI</td><td>React and Electron</td></tr>
+      <tr><th>Cluster access</th><td>Direct Kubernetes API</td><td>Local proxy</td></tr>
+      <tr><th>kubectl and Helm</th><td>Local tools or downloads on supported platforms</td><td>Bundled</td></tr>
+      <tr><th>Extensions</th><td>Unavailable</td><td>Marketplace</td></tr>
+      <tr><th>Editor minimap</th><td>Unavailable</td><td>Available</td></tr>
+    </tbody>
+  </table>
+  <p>For details, see the <a href="{{repo}}#rens-and-freelens">project comparison</a>. The <a href="../benchmarks/">memory measurements</a> document different workloads, so they cannot establish a relative speed or memory advantage.</p>
+  <h2>Import your Freelens setup</h2>
+  <ol>
+    <li><a href="../install/">Install Rens</a>, then choose <strong>Freelens</strong> on first launch. You can also open <strong>Import</strong> on the Welcome page later.</li>
+    <li>Check your clusters, hotbars, settings and favorites. Rens continues to follow the same kubeconfig files.</li>
+    <li>Open a cluster and confirm the context and namespace. A later import adds missing items and preserves your existing Rens settings.</li>
+  </ol>
+  <p>You can keep both clients installed. The importer reads your Freelens files without modifying them.</p>
+</article>

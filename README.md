@@ -11,7 +11,7 @@ Built with Rust and GPUI, without Electron.
 [![Tests](https://github.com/rvvg/rens/actions/workflows/release.yml/badge.svg?branch=develop)](https://github.com/rvvg/rens/actions/workflows/release.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
-[Download](#download) · [Features](#features) · [Rens and Freelens](#rens-and-freelens) · [FAQ](#faq) · [Contributing](CONTRIBUTING.md)
+[Website](https://rvvg.github.io/rens/) · [Download](#download) · [Features](#features) · [Rens and Freelens](#rens-and-freelens) · [FAQ](#faq) · [Contributing](CONTRIBUTING.md)
 
 </div>
 

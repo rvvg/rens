@@ -1,0 +1,18 @@
+<article>
+  <div class="label">Getting started</div>
+  <h1>Connect your first cluster</h1>
+  <p>Start with <a href="../install/">Rens</a> and a trusted kubeconfig for a cluster you can access. You can explore resources and read logs without installing kubectl.</p>
+  <ol>
+    <li>Open Rens and choose <strong>Kubeconfig</strong>. It looks in <code>~/.kube</code> and the files listed in <code>KUBECONFIG</code>. You can also pick a file or import from <a href="../rens-vs-freelens/">Freelens</a> or <a href="../rens-vs-openlens/">OpenLens</a>.</li>
+    <li>Open a cluster from the catalog. Check the context and API server at the top of the overview before making changes.</li>
+    <li>Select <strong>Workloads → Pods</strong> and choose a namespace. Start with a pod you recognize.</li>
+  </ol>
+  <a href="../assets/pods.png"><img src="../assets/pods.png" width="2880" height="1802" alt="Workloads view showing pods from all namespaces and a pending pod named broken"></a>
+  <h2>Investigate a pending pod</h2>
+  <p>In the example above, the pod <code>broken</code> in the <code>demo</code> namespace is pending. The <a href="../assets/overview.png">cluster overview</a> shows <code>ImagePullBackOff</code> for the same pod. Check the pod events for the registry error, then check the image name, tag and pull credentials.</p>
+  <p>For a container that starts and exits, open its logs and select the previous instance. To follow multiple replicas, open the workload’s logs in one tab.</p>
+  <h2>Missing namespaces or charts?</h2>
+  <p>Rens checks your Kubernetes permissions. If your role can read individual namespaces but cannot list them, add their names under <strong>Accessible Namespaces</strong> in the cluster settings.</p>
+  <p>Charts use Prometheus or metrics-server. For Prometheus discovery, Rens needs permission to list services and access the service proxy. The page explains which prerequisite is missing.</p>
+  <p>See <a href="../faq/">common questions</a> or <a href="{{repo}}#settings">settings and troubleshooting</a>.</p>
+</article>
