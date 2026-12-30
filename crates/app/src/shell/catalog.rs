@@ -348,7 +348,7 @@ impl Shell {
             .flex()
             .bg(p.main_background)
             .child(self.render_categories(cx))
-            .child(div().relative().flex_1().min_w_0().h_full().p(px(16.)).child(list).children(Self::render_add(category, cx)))
+            .child(div().id("catalog").relative().flex_1().min_w_0().h_full().p(px(16.)).on_click(cx.listener(|this, _, _, cx| this.show_details(None, cx))).child(list).children(Self::render_add(category, cx)))
             .children(details)
     }
 

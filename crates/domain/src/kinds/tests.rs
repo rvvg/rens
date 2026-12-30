@@ -201,3 +201,17 @@ fn a_resumed_job_runs() {
     assert_eq!(cells::job_status(&job("True")).plain(), "Suspended");
     assert_eq!(cells::job_status(&job("False")).plain(), "Running");
 }
+
+#[test]
+fn taints_are_counted_and_listed() {
+    let taints = |taints| cell("Node", json!({"spec": {"taints": taints}}), "taints");
+    let two = taints(json!([
+        {"key": "node-role.kubernetes.io/control-plane", "effect": "NoSchedule"},
+        {"key": "team", "value": "ads", "effect": "NoExecute"},
+    ]));
+    assert_eq!(two, Cell::Count(["node-role.kubernetes.io/control-plane:NoSchedule".into(), "team=ads:NoExecute".into()].into()));
+    let ten = taints(vec![json!({"key": "a", "effect": "NoSchedule"}); 10].into());
+    // By the number, not by the text.
+    assert_eq!((ten.plain(), two.compare(&ten)), ("10".into(), std::cmp::Ordering::Less));
+    assert_eq!(cell("Node", json!({}), "taints").plain(), "0");
+}

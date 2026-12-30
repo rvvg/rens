@@ -6,7 +6,7 @@ use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants};
 use gpui_kit::component::color_picker::{ColorPicker, ColorPickerEvent, ColorPickerState};
 use gpui_kit::component::dialog::DialogButtonProps;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{Editor, EditorState, Input, InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::select::{Select, SelectEvent};
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
@@ -24,7 +24,7 @@ use crate::charts::{Choice, Choices, choices, fill};
 use crate::forms::Done;
 use crate::repositories::{self, Repositories};
 use crate::store::store;
-use crate::theme::{hsla, pal};
+use crate::theme::{self, ActiveTheme, hsla, pal};
 use crate::ui::{self, px};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -85,13 +85,11 @@ const HELM: usize = 4;
 const PODS: usize = 5;
 const TAB_SIZE: usize = 6;
 const EDITOR_SIZE: usize = 7;
-const EDITOR_FONT: usize = 8;
-const SHELL: usize = 9;
-const TERMINAL_SIZE: usize = 10;
-const TERMINAL_FONT: usize = 11;
-const DEBUG_IMAGE: usize = 12;
+const SHELL: usize = 8;
+const TERMINAL_SIZE: usize = 9;
+const DEBUG_IMAGE: usize = 10;
 
-const FIELDS: [Field; 13] = [
+const FIELDS: [Field; 11] = [
     Field {
         title: "HTTP Proxy",
         placeholder: "Type proxy url (example: http://proxy.acme.org:8080)",
@@ -119,13 +117,6 @@ const FIELDS: [Field; 13] = [
     Field { title: "Tab size", placeholder: "2", help: "From 1 to 16.", read: |p| p.editor_configuration.tab_size.to_string(), write: |p, v| set(&mut p.editor_configuration.tab_size, number(v, 1, 16)) },
     Field { title: "Font size", placeholder: "12", help: "From 10 to 50.", read: |p| p.editor_configuration.font_size.to_string(), write: |p, v| set(&mut p.editor_configuration.font_size, number(v, 10., 50.)) },
     Field {
-        title: "Font family",
-        placeholder: "RobotoMono Nerd Font",
-        help: "A font of this computer. Empty: the font of Rens.",
-        read: |p| p.editor_configuration.font_family.clone(),
-        write: |p, v| set(&mut p.editor_configuration.font_family, Some(v.into())),
-    },
-    Field {
         title: "Terminal Shell Path",
         placeholder: "The login shell",
         help: "The full path of a shell. New terminals use it. The environment of the clusters comes from it after a restart of Rens.",
@@ -133,13 +124,6 @@ const FIELDS: [Field; 13] = [
         write: |p, v| set(&mut p.shell, (v.is_empty() || Path::new(v).is_file()).then(|| v.into())),
     },
     Field { title: "Font size", placeholder: "12", help: "From 10 to 50.", read: |p| p.terminal_config.font_size.to_string(), write: |p, v| set(&mut p.terminal_config.font_size, number(v, 10., 50.)) },
-    Field {
-        title: "Font family",
-        placeholder: "RobotoMono Nerd Font",
-        help: "A font of this computer with characters of one width. Empty: the font of Rens.",
-        read: |p| p.terminal_config.font_family.clone(),
-        write: |p, v| set(&mut p.terminal_config.font_family, Some(v.into())),
-    },
     Field {
         title: "Debug container image",
         placeholder: "ghcr.io/ibtisam-iq/debugbox",
@@ -150,12 +134,36 @@ const FIELDS: [Field; 13] = [
 ];
 
 const COMPUTER_ZONE: &str = "The time zone of this computer";
+/// Stands for an empty name in the settings.
+const OWN_FONT: &str = "RobotoMono Nerd Font (the font of Rens)";
+/// The settings with the name of a font, in the order of `PreferencesPage::fonts`.
+const FONTS: [fn(&mut Preferences) -> &mut String; 2] = [|p| &mut p.editor_configuration.font_family, |p| &mut p.terminal_config.font_family];
+
+const SAMPLE: &str = "\
+# 0O 1lI {}[]() => !=
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+spec:
+  replicas: 3
+  paused: false
+  template:
+    spec:
+      containers:
+        - name: web
+          image: \"nginx:1.29\"";
 
 pub struct PreferencesPage {
     tab: Tab,
     /// In the order of `FIELDS`. The flag says that the text cannot be used.
     fields: Vec<(Entity<InputState>, bool)>,
     zones: Entity<Choices>,
+    /// The fonts of the editor and of the terminal.
+    fonts: [Entity<Choices>; 2],
+    /// Reads the installed fonts after the first look at a tab that needs them.
+    reads_fonts: Option<Task<()>>,
+    sample: Entity<EditorState>,
     zoom: Entity<SliderState>,
     /// The own accents of the dark and the light variant.
     accents: [Entity<ColorPickerState>; 2],
@@ -216,6 +224,18 @@ impl PreferencesPage {
             set_zone(&name);
             change(cx, |p| p.locale_timezone = name);
         }));
+        let fonts = FONTS.map(|family| {
+            let list = choices(window, cx);
+            _events.push(cx.subscribe(&list, move |_, _, SelectEvent::Confirm(name), cx| {
+                if let Some(name) = name {
+                    let name = if *name == OWN_FONT { String::new() } else { name.to_string() };
+                    change(cx, |p| *family(p) = name);
+                }
+            }));
+            list
+        });
+        // With a bounce the end of the text would keep the wheel, and the page would not move.
+        let sample = cx.new(|cx| ui::yaml_editor(window, cx).default_value(SAMPLE).scroll_bounce(false));
         let zoom = cx.new(|_| SliderState::new().min(0.).max((ZOOM_STEPS.len() - 1) as f32).step(1.).default_value(zoom_place(now.zoom())));
         _events.push(cx.subscribe(&zoom, |_, _, event, cx| {
             // The page would move under the pointer during a drag, so only the end of it counts.
@@ -250,7 +270,17 @@ impl PreferencesPage {
             cx.notify();
         }));
         let repositories = repositories::shared(window, cx);
-        Self { tab: Tab::App, fields, zones: zone_list, zoom, accents, repositories, scroll: ScrollHandle::new(), _events }
+        let this = Self { tab: Tab::App, fields, zones: zone_list, fonts, reads_fonts: None, sample, zoom, accents, repositories, scroll: ScrollHandle::new(), _events };
+        this.fill_fonts(&[], window, cx);
+        this
+    }
+
+    fn fill_fonts(&self, names: &[String], window: &mut Window, cx: &mut Context<Self>) {
+        for (list, family) in self.fonts.iter().zip(FONTS) {
+            let current = theme::mono(family(&mut preferences(cx).clone()), cx);
+            let (names, chosen) = font_choices(names, &current);
+            fill(list, names.into_iter().map(|n| Choice { title: n.into(), ..Choice::default() }).collect(), Some(chosen), window, cx);
+        }
     }
 
     fn show(&mut self, tab: Tab, window: &mut Window, cx: &mut Context<Self>) {
@@ -258,6 +288,14 @@ impl PreferencesPage {
         self.scroll.set_offset(Point::default());
         if tab == Tab::Kubernetes {
             self.repositories.update(cx, |view, cx| view.open(window, cx));
+        }
+        if matches!(tab, Tab::Editor | Tab::Terminal) && self.reads_fonts.is_none() {
+            let names = theme::mono_fonts(cx);
+            self.reads_fonts = Some(cx.spawn_in(window, async move |this, cx| {
+                let names = names.await;
+                // Without the page nobody chooses a font.
+                _ = this.update_in(cx, |this, window, cx| this.fill_fonts(&names, window, cx));
+            }));
         }
         cx.notify();
     }
@@ -271,6 +309,11 @@ impl PreferencesPage {
             Some((field.help, p.text_color_secondary)).filter(|(help, _)| !help.is_empty())
         };
         section(field.title, cx).child(Input::new(input).disabled(disabled).aria_label(field.title)).children(note.map(|(text, color)| div().text_size(px(12.)).text_color(color).child(text)))
+    }
+
+    fn font(&self, ix: usize, cx: &App) -> Div {
+        let list = self.fonts.get(ix).map(|list| Select::new(list).id(("font", ix)).accessibility_label("Font family").menu_max_h(px(320.)));
+        section("Font family", cx).children(list).child(div().text_size(px(12.)).text_color(pal(cx).text_color_secondary).child("The fonts of this computer with characters of one width."))
     }
 
     fn render_app(&self, cx: &mut Context<Self>) -> Div {
@@ -530,8 +573,21 @@ impl PreferencesPage {
             .child(section("Terminal copy & paste", cx).child(switch("copy-on-select", "Copy on select and paste on right-click", now.terminal_copy_on_select, |p, on| p.terminal_copy_on_select = on)))
             .child(section("Terminal theme", cx).child(div().flex().child(theme)))
             .child(self.field(TERMINAL_SIZE, false, cx))
-            .child(self.field(TERMINAL_FONT, false, cx))
+            .child(self.font(1, cx))
+            .child(section("Preview", cx).child(crate::terminal::sample(cx).rounded(px(3.))))
     }
+}
+
+/// The rows of a font selector and the chosen one. The current font has a row also when it is not in the list.
+fn font_choices(names: &[String], current: &str) -> (Vec<String>, usize) {
+    let mut names = names.to_vec();
+    if current != theme::MONO && !names.iter().any(|n| n == current) {
+        names.push(current.to_owned());
+    }
+    names.sort_by_key(|n| n.to_lowercase());
+    names.insert(0, OWN_FONT.to_owned());
+    let chosen = names.iter().position(|n| n == current).unwrap_or_default();
+    (names, chosen)
 }
 
 fn name_of(variant: Variant) -> &'static str {
@@ -734,7 +790,10 @@ impl Render for PreferencesPage {
             Tab::Editor => {
                 let numbers = preferences(cx).editor_configuration.line_numbers != "off";
                 let lines = ui::choice("Line numbers", vec!["On".into(), "Off".into()], usize::from(!numbers), |ix, _, cx| change(cx, |p| p.editor_configuration.line_numbers = if ix == 1 { "off" } else { "on" }.into()));
-                page("Editor", cx).child(section("Line numbers", cx).child(div().flex().child(lines))).children([TAB_SIZE, EDITOR_SIZE, EDITOR_FONT].map(|ix| self.field(ix, false, cx)))
+                page("Editor", cx).child(section("Line numbers", cx).child(div().flex().child(lines))).children([TAB_SIZE, EDITOR_SIZE].map(|ix| self.field(ix, false, cx))).child(self.font(0, cx)).child(
+                    section("Preview", cx)
+                        .child(div().h(px(280.)).rounded(px(3.)).overflow_hidden().bg(cx.global::<ActiveTheme>().editor_background).child(Editor::new(&self.sample).appearance(false).readonly(true).h(relative(1.)))),
+                )
             }
             Tab::Terminal => self.render_terminal(cx),
         };
@@ -776,15 +835,52 @@ impl Render for PreferencesPage {
 
 #[cfg(test)]
 mod tests {
+    use gpui_kit::{AppContext as _, TestAppContext};
+    use gpui_kit::component::select::SelectEvent;
+    use gpui_kit::test::TestWindowExt as _;
     use rens_core::state::Preferences;
 
     use rens_core::theme::{ACCENTS, Color};
 
-    use super::{EDITOR_SIZE, FIELDS, FOLDER, PODS, PROXY, hex, hsla};
+    use super::{EDITOR_SIZE, FIELDS, FOLDER, OWN_FONT, PODS, PROXY, PreferencesPage, Tab, font_choices, hex, hsla};
 
     #[test]
     fn an_accent_keeps_its_color() {
         assert!(ACCENTS.iter().all(|(_, color)| Color::parse(&hex(hsla(*color))) == Some(*color)));
+    }
+
+    #[test]
+    fn the_current_font_is_always_a_choice() {
+        let names = ["Menlo", "iosevka"].map(String::from);
+        let rows = |current: &str| font_choices(&names, current);
+        assert_eq!(rows(crate::theme::MONO), (vec![OWN_FONT.into(), "iosevka".into(), "Menlo".into()], 0));
+        assert_eq!(rows("Menlo"), (vec![OWN_FONT.into(), "iosevka".into(), "Menlo".into()], 2));
+        assert_eq!(rows("Arial"), (vec![OWN_FONT.into(), "Arial".into(), "iosevka".into(), "Menlo".into()], 1));
+    }
+
+    #[gpui_kit::test]
+    fn a_chosen_font_is_saved(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let (page, window) = crate::store::test_window(dir.path(), cx, PreferencesPage::new);
+        let family = |cx: &mut TestAppContext| cx.update(|cx| super::preferences(cx).terminal_config.font_family.clone());
+        for size in [10., 50.] {
+            cx.update(|cx| super::change(cx, |p| (p.terminal_config.font_size, p.editor_configuration.font_size) = (size, size)));
+            for tab in [Tab::Editor, Tab::Terminal] {
+                cx.update_window(window.into(), |_, window, cx| {
+                    page.update(cx, |page, cx| page.show(tab, window, cx));
+                    window.render_frame(cx);
+                })
+                .unwrap();
+                cx.run_until_parked();
+            }
+        }
+        assert_eq!(family(cx), "");
+        for (name, saved) in [("Menlo", "Menlo"), (OWN_FONT, "")] {
+            let list = page.read_with(cx, |page, _| page.fonts[1].clone());
+            list.update(cx, |_, cx| cx.emit(SelectEvent::Confirm(Some(name.into()))));
+            cx.run_until_parked();
+            assert_eq!(family(cx), saved);
+        }
     }
 
     #[test]

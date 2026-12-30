@@ -110,18 +110,29 @@ Download a package and `SHA256SUMS` from [GitHub Releases](https://github.com/rv
 
 | Platform | Package | Getting started |
 | --- | --- | --- |
-| macOS on Apple Silicon | DMG | Use the command below, or open the image and drag Rens to Applications. |
+| macOS on Apple Silicon | DMG | Use Homebrew or the install script below, or drag Rens from the image to Applications. |
 | Windows x64 | ZIP | Extract the archive and run `rens.exe`. The executable is unsigned. Install `kubectl` and `helm` separately and add them to `PATH`. |
 | Linux x64 | tar.gz | Extract the archive and run `./rens` from its directory. The build targets Ubuntu 24.04 with Wayland or X11. |
 
-On macOS, this command installs Rens in Applications. The same command updates it. Quit Rens first.
+On Apple Silicon, install Rens from the [Homebrew tap](https://github.com/rvvg/homebrew-tap).
+If you installed it by hand, quit Rens and move the old app out of Applications first.
+
+```sh
+brew install --cask rvvg/tap/rens
+```
+
+For updates, quit Rens and run `brew update && brew upgrade --cask rvvg/tap/rens`.
+Apple has not notarized Rens, so Gatekeeper may block the first launch after installation or an update.
+
+Alternatively, this script installs Rens in Applications. The same command updates it.
+If Rens is open, the script asks before it closes Rens, and opens it again after the update.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/rvvg/rens/main/scripts/install-macos.sh | sh
 ```
 
 The command checks the checksum and the signature, and macOS opens the app without a question.
-Apple did not notarize Rens. If you download the DMG with a browser, macOS blocks each new version
+If you download the DMG with a browser, macOS blocks each new version
 until you select **Open Anyway** in System Settings, Privacy & Security.
 
 For a Linux desktop launcher, run these commands from the extracted directory

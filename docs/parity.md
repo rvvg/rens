@@ -45,7 +45,7 @@ This checklist is based on the Freelens source at tag `v2.2.0`.
 - [x] Ingresses (`network_ingresses`): Name, Namespace, Class, LoadBalancers, Rules, Age
 - [x] Network Policies (`network_policies`): Name, Namespace, Policy Types, Age
 - [x] Services (`network_services`): Name, Namespace, Type, Cluster IP, External IP, Ports, Age, Status
-- [x] Nodes (`nodes`): Name, CPU, Memory, Disk, Pods, Instance Type, Node Group, Capacity, Roles, Taints, Version, Kernel Version, Internal IP, Age, Schedulable, Conditions.
+- [x] Nodes (`nodes`): Name, CPU, Memory, Disk, Pods, Instance Type, Node Group, Capacity, Roles, Taints, Version, Kernel Version, Internal IP, Age, Schedulable, Conditions. Rens also lists the taints in the tip of their number.
 - [~] Pod Security Policies (`access_pod_security_policies`): Name, Privileged, Volumes, Age. Recent Kubernetes versions no longer support this resource kind.
 - [x] Storage Classes (`storage_classes`): Name, Provisioner, Reclaim Policy, Default, Age
 - [x] Volume Attachments (`storage_volume_attachments`): Name, Attacher, Node, Persistent Volume, Attached, Age
@@ -69,6 +69,7 @@ This checklist is based on the Freelens source at tag `v2.2.0`.
 ### Differences
 
 - Rens corrects the reversed Desired and Current columns in the Freelens Replication Controllers list.
+- Rens sorts Persistent Volumes by Claim too.
 
 ## Details panels
 
@@ -183,7 +184,12 @@ All actions were tested through the UI on a kind cluster.
 ### Differences
 
 - On Linux and Windows, Ctrl+Shift+C and Ctrl+Shift+V copy and paste in a terminal. Freelens opens the catalog with Ctrl+Shift+C.
-- The terminal does not forward mouse events to programs or support input via an IME.
+- On Linux and Windows, Ctrl with W, R, Q, `[` or `]` goes to the program in a terminal. Outside a terminal they are shortcuts of the app.
+- When a program in a terminal uses the mouse, such as `vim` or `htop`, it gets the clicks and the wheel. Hold Shift to select text.
+- ⌘+click (Ctrl+click on Linux and Windows) opens a web address in a terminal.
+- Shift with Page Up, Page Down, Home and End shows the history of a terminal.
+- On Linux and Windows, Ctrl+Shift+W closes the tab of a terminal, and Shift+Insert also pastes. On Linux the middle button pastes the last selection.
+- A terminal accepts text from an IME and from keys for accents. Accents and emoji were tested on macOS. Other input methods remain untested.
 - Shell sessions in Windows containers are unsupported.
 - Log selection covers whole lines.
 - A resumed Job shows “Running”. Freelens continues to show “Suspended”.
@@ -225,7 +231,7 @@ All actions were tested through the UI on a kind cluster.
 - [x] Zoom In
 - [x] Zoom Out
 
-Keyboard shortcuts match Freelens, except for copy and paste in a terminal. Selecting items directly from the native menu remains untested.
+Keyboard shortcuts match Freelens, except for the shortcuts of the terminal. Selecting items directly from the native menu remains untested.
 
 ## Application preferences
 
@@ -235,7 +241,7 @@ Keyboard shortcuts match Freelens, except for copy and paste in a terminal. Sele
 - [~] Start-up. Tests cover creating and removing the login item file. Launching at login remains untested.
 - [x] Updates. Rens tells the user about a new version on GitHub and does not install it.
 - [x] Locale Timezone
-- [~] Font family. Rens bundles only RobotoMono for this setting and uses system fonts for other choices. Short names work too. `Liberation` finds Liberation Mono and `FiraCode` finds FiraCode Nerd Font. Unknown names fall back to RobotoMono.
+- [~] Font family. A list shows the installed fonts with characters of one width, and a preview shows the font in the editor and in the terminal. Rens bundles only RobotoMono for this setting and uses system fonts for other choices. Short names work too. `Liberation` finds Liberation Mono and `FiraCode` finds FiraCode Nerd Font. Unknown names fall back to RobotoMono.
 - [x] Font size
 - [~] Line numbers. The GPUI Kit editor supports On and Off. Relative and Interval are unavailable.
 - [~] Minimap. The GPUI Kit editor has no minimap.
@@ -257,7 +263,7 @@ Keyboard shortcuts match Freelens, except for copy and paste in a terminal. Sele
 - [x] Zoom
 - [~] Certificate Trust. Untested with an untrusted certificate.
 - [~] HTTP Proxy. The terminal receives the environment variable. Downloads through a live proxy remain untested.
-- [~] Terminal copy & paste. Mouse interaction remains untested.
+- [~] Terminal copy & paste. The native clipboard remains untested with the mouse.
 - [x] Terminal Shell Path
 - [x] Terminal theme
 - [x] Kubeconfig syncs
