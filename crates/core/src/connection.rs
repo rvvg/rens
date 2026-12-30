@@ -172,6 +172,12 @@ fn without_login(error: &kube::Error) -> String {
     error.to_string()
 }
 
+/// The error of kube does not name the program.
+fn not_started(program: &str, cause: &std::io::Error) -> Error {
+    let place = if program.contains(std::path::MAIN_SEPARATOR) { "" } else { ". Rens looks for it in the PATH of the login shell" };
+    Error::Kube(format!("cannot start {program}, which gets the credentials: {cause}{place}"))
+}
+
 async fn answers(client: &Client) -> Result<()> {
     match tokio::time::timeout(ANSWER, client.apiserver_version()).await {
         Ok(Ok(_) | Err(kube::Error::Api(_))) => Ok(()),
@@ -186,7 +192,9 @@ async fn new_client(recipe: &Recipe, known: Option<&Uri>, progress: impl Fn(&str
     let mut file = kubeconfig::read(&recipe.path)?;
     let original = Arc::new(file.clone());
     let user = file.contexts.iter().find(|c| c.name == recipe.context).and_then(|c| c.context.as_ref()?.user.clone());
-    let login = login(file.auth_infos.iter().find(|a| Some(&a.name) == user.as_ref()).and_then(|a| a.auth_info.as_ref()));
+    let user = file.auth_infos.iter().find(|a| Some(&a.name) == user.as_ref()).and_then(|a| a.auth_info.as_ref());
+    let program = user.and_then(|user| user.exec.as_ref()?.command.clone()).unwrap_or_default();
+    let login = login(user);
     kubeconfig::prepare(&mut file, &recipe.env);
     let options = KubeConfigOptions { context: Some(recipe.context.clone()), ..Default::default() };
     let mut config = Config::from_custom_kubeconfig(file, &options).await.map_err(|e| Error::Kubeconfig(e.to_string()))?;
@@ -219,7 +227,11 @@ async fn new_client(recipe: &Recipe, known: Option<&Uri>, progress: impl Fn(&str
         let _login = login;
         Client::try_from(config)
     };
-    let client = tokio::task::spawn_blocking(work).await.map_err(|e| Error::Kube(format!("the connection stopped: {e}")))??;
+    let client = tokio::task::spawn_blocking(work).await.map_err(|e| Error::Kube(format!("the connection stopped: {e}")))?;
+    let client = client.map_err(|error| match error {
+        kube::Error::Auth(AuthError::AuthExecStart(cause)) => not_started(&program, &cause),
+        error => error.into(),
+    })?;
     Ok(Made { client, file: original, server, namespace })
 }
 
@@ -350,6 +362,28 @@ pub mod tests {
             assert_eq!(without_login(&error), "cannot get the credentials");
         }
         assert!(without_login(&kube::Error::Service("closed".into())).contains("closed"));
+    }
+
+    #[test]
+    fn a_login_program_that_does_not_start_is_named() {
+        let dir = crate::files::tests::TempDir::new("login-program");
+        // The port must answer, because the program starts only after that.
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = server.local_addr().unwrap();
+        let missing = dir.0.join("no-such-plugin").display().to_string();
+        for (program, has_place) in [(missing.as_str(), false), ("no-such-rens-plugin", true)] {
+            let path = dir.0.join("config");
+            let config = serde_json::json!({
+                "clusters": [{"name": "c", "cluster": {"server": format!("http://{address}")}}],
+                "contexts": [{"name": "one", "context": {"cluster": "c", "user": "u"}}],
+                "users": [{"name": "u", "user": {"exec": {"command": program, "args": ["t0ken"]}}}],
+            });
+            std::fs::write(&path, config.to_string()).unwrap();
+            let made = RUNTIME.block_on(Connection::open(&path, "one", &ClusterSettings::default(), &Env::new(), |_| ()));
+            let error = made.err().unwrap().to_string();
+            assert!(error.contains(program) && !error.contains("t0ken"), "{error}");
+            assert_eq!(error.contains("PATH of the login shell"), has_place, "{error}");
+        }
     }
 
     #[test]
