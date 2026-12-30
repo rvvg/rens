@@ -360,7 +360,7 @@ mod tests {
             let watches = Watches::default();
             for n in 1..3 {
                 let mut list = watches.open(&client, pods(), Query::default(), false, Pod::read);
-                assert!(matches!(list.next().await, Update::Failed(None, text) if text == "no"));
+                assert!(matches!(list.next().await, Update::Failed(None, text, _) if text == "no"));
                 assert_eq!(asked.load(Ordering::Relaxed), n);
             }
         });

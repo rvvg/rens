@@ -242,7 +242,7 @@ Keyboard shortcuts match Freelens, except for the shortcuts of the terminal. Sel
 - [x] Updates. Rens tells the user about a new version on GitHub and does not install it.
 - [x] Locale Timezone
 - [~] Font family. A list shows the installed fonts with characters of one width, and a preview shows the font in the editor and in the terminal. Rens bundles only RobotoMono for this setting and uses system fonts for other choices. Short names work too. `Liberation` finds Liberation Mono and `FiraCode` finds FiraCode Nerd Font. Unknown names fall back to RobotoMono.
-- [x] Font size
+- [x] Font size. The buttons − and + change it by 1.
 - [~] Line numbers. The GPUI Kit editor supports On and Off. Relative and Interval are unavailable.
 - [~] Minimap. The GPUI Kit editor has no minimap.
 - [x] Tab size
@@ -311,7 +311,7 @@ Keyboard shortcuts match Freelens, except for the shortcuts of the terminal. Sel
 - [x] Unsaved text. Rens asks before a tab, a panel or a disconnect discards it. Rens does not ask when you quit the app or close the window.
 - [x] Terminal history has 10,000 lines. Freelens has 50,000.
 - [x] Namespace filter
-- [x] A role with few rights. Rens hides the namespaces, the kinds and the actions that the role does not allow. A list without the right to watch is read again every 10 seconds, and an object that only `get` allows every 5 seconds. Tests used a kind cluster with RBAC. Clusters with a webhook authorizer were only simulated.
+- [x] A role with few rights. Rens hides the namespaces and the actions that the role does not allow. The page of such a kind says Access Denied and has the error of the cluster. A list without the right to watch is read again every 10 seconds, and an object that only `get` allows every 5 seconds. Tests used a kind cluster with RBAC. Clusters with a webhook authorizer were only simulated.
 - [x] Rens refreshes permissions and discovers new CRDs every 15 minutes. Freelens displays new CRDs immediately.
 - [x] Back and forward navigation
 - [~] Notifications

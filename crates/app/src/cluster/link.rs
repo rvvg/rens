@@ -107,6 +107,7 @@ impl ClusterPane {
         self.close_list(cx);
         self.kept = Kept::default();
         self.customs.clear();
+        self.refusals.clear();
         self.source = None;
         self.drawer = None;
         self.menu = None;
@@ -288,7 +289,7 @@ impl ClusterPane {
     fn restart_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Status::Ready(cluster) = &self.status else { return };
         let cluster = cluster.clone();
-        if self.waits {
+        if self.waits || self.denied.is_some() && !matches!(gate(&cluster, &self.page), Gate::Refused(_)) {
             return self.reopen(window, cx);
         }
         if self.place(cx) == self.place {
@@ -436,8 +437,8 @@ impl ClusterPane {
                     // The next try can be better. Until then the old list stays.
                     Err(error) => {
                         if reopens {
-                            // The user waits for the new settings.
-                            _ = this.update_in(cx, |_, window, cx| window.push_notification(Notification::error(format!("Rens could not check your permissions with the new settings: {error}")), cx));
+                            // The user waits for the answer.
+                            _ = this.update_in(cx, |_, window, cx| window.push_notification(Notification::error(format!("Rens could not check your permissions: {error}")), cx));
                         }
                         continue;
                     }
@@ -446,6 +447,7 @@ impl ClusterPane {
                     this.set_cluster(cluster.clone(), cx);
                     this.follow_names(&cluster, cx);
                     this.customs.clear();
+                    this.refusals.clear();
                     // The check that runs has the old answers.
                     this.checks = false;
                     if reopens {
@@ -475,21 +477,29 @@ mod tests {
     use std::io::{BufRead, BufReader, Read, Write};
     use std::net::{TcpListener, TcpStream};
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::time::{Duration, Instant};
 
-    use gpui_kit::{AppContext, Entity, TestAppContext, WindowHandle};
+    use gpui_kit::{AppContext, Entity, TestAppContext, WindowHandle, test::TestWindowExt as _};
     use rens_core::Error;
     use rens_core::json::Json;
     use rens_core::kubeconfig::Entry;
     use serde_json::{Value, json};
 
-    use super::{ClusterPane, Health, Range, Scope, Status, Step};
+    use super::{CLUSTER, ClusterPane, Health, RELEASES, Range, Scope, Status, Step, WORKLOADS};
     use crate::metrics::Feed;
 
     /// An API server with five namespaces. The user has the services everywhere, the pods of `n1` by a role, those of `n3` by a webhook, which answers only after `told`, and a custom resource in `n2`.
-    fn api_server(told: Arc<AtomicBool>) -> String {
-        fn answer(stream: &TcpStream, told: &AtomicBool) -> std::io::Result<()> {
+    /// The nodes need `granted`, and nobody may list the secrets. `refused` counts the questions for the list of the secrets.
+    #[derive(Default)]
+    struct Role {
+        told: AtomicBool,
+        granted: AtomicBool,
+        refused: AtomicUsize,
+    }
+
+    fn api_server(role: Arc<Role>) -> String {
+        fn answer(stream: &TcpStream, role: &Role) -> std::io::Result<()> {
             let mut reader = BufReader::new(stream);
             let (mut line, mut length) = (String::new(), 0);
             reader.read_line(&mut line)?;
@@ -525,8 +535,9 @@ mod tests {
                 "/apis" => json!({"kind": "APIGroupList", "apiVersion": "v1", "groups": [{"name": "example.com", "versions": [version], "preferredVersion": version}]}),
                 "/apis/example.com/v1" => json!({"kind": "APIResourceList", "groupVersion": "example.com/v1", "resources": [resource("widgets", "Widget", true)]}),
                 "/apis/example.com/v1/namespaces/n2/widgets" => list("Widget", vec![object("Widget", Some("n2"), "gear")]),
-                "/api/v1" => json!({"kind": "APIResourceList", "groupVersion": "v1", "resources": [resource("namespaces", "Namespace", false), resource("pods", "Pod", true), resource("services", "Service", true)]}),
+                "/api/v1" => json!({"kind": "APIResourceList", "groupVersion": "v1", "resources": [resource("namespaces", "Namespace", false), resource("nodes", "Node", false), resource("pods", "Pod", true), resource("secrets", "Secret", true), resource("services", "Service", true)]}),
                 "/api/v1/namespaces" => list("Namespace", (0..5).map(|n| object("Namespace", None, &format!("n{n}"))).collect()),
+                "/api/v1/nodes" if role.granted.load(Ordering::Relaxed) => list("Node", vec![object("Node", None, "big")]),
                 "/api/v1/services" => list("Service", vec![object("Service", Some("n0"), "web")]),
                 "/api/v1/namespaces/n1/pods" => list("Pod", vec![object("Pod", Some("n1"), "one")]),
                 "/api/v1/namespaces/n3/pods" => list("Pod", vec![object("Pod", Some("n3"), "three")]),
@@ -542,15 +553,18 @@ mod tests {
                 _ if path.ends_with("selfsubjectaccessreviews") => {
                     let of = |field| body.str(&format!("/spec/resourceAttributes/{field}"));
                     let (resource, namespace) = (of("resource"), of("namespace"));
-                    while resource == "pods" && namespace == "n3" && !told.load(Ordering::Relaxed) {
+                    while resource == "pods" && namespace == "n3" && !role.told.load(Ordering::Relaxed) {
                         std::thread::sleep(Duration::from_millis(5));
                     }
-                    let allowed = of("verb") == "list" && (["services", "namespaces"].contains(&resource) || (resource, namespace) == ("pods", "n3"));
+                    let allowed = of("verb") == "list" && (["services", "namespaces"].contains(&resource) || (resource, namespace) == ("pods", "n3") || resource == "nodes" && role.granted.load(Ordering::Relaxed));
                     json!({"apiVersion": "authorization.k8s.io/v1", "kind": "SelfSubjectAccessReview", "spec": {}, "status": {"allowed": allowed}})
                 }
                 _ => {
                     status = 403;
-                    json!({"kind": "Status", "apiVersion": "v1", "status": "Failure", "message": "no", "reason": "Forbidden", "code": 403})
+                    if path.ends_with("/secrets") {
+                        role.refused.fetch_add(1, Ordering::Relaxed);
+                    }
+                    json!({"kind": "Status", "apiVersion": "v1", "status": "Failure", "message": format!("no {path}"), "reason": "Forbidden", "code": 403})
                 }
             };
             let out = out.to_string();
@@ -561,9 +575,9 @@ mod tests {
         let address = format!("http://{}", listener.local_addr().unwrap());
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
-                let told = told.clone();
+                let role = role.clone();
                 // A client that is gone needs no answer.
-                std::thread::spawn(move || _ = answer(&stream, &told));
+                std::thread::spawn(move || _ = answer(&stream, &role));
             }
         });
         address
@@ -590,22 +604,27 @@ mod tests {
         rows
     }
 
-    #[gpui_kit::test]
-    fn each_page_offers_its_own_namespaces(cx: &mut TestAppContext) {
-        let profile = tempfile::tempdir().unwrap();
+    /// A pane that connects to the server. An empty `page` means that the user never opened this cluster.
+    fn connected(profile: &std::path::Path, role: &Arc<Role>, page: &str, cx: &mut TestAppContext) -> (Entity<ClusterPane>, WindowHandle<gpui_kit::base::Root>) {
         // The answers come from the network threads.
         cx.executor().allow_parking();
-        let told = Arc::new(AtomicBool::new(false));
-        let server = api_server(told.clone());
-        let path = profile.path().join("config");
+        let server = api_server(role.clone());
+        let path = profile.join("config");
         let config = json!({"apiVersion": "v1", "kind": "Config", "current-context": "test",
             "clusters": [{"name": "test", "cluster": {"server": server}}], "users": [{"name": "test", "user": {}}], "contexts": [{"name": "test", "context": {"cluster": "test", "user": "test"}}]});
         std::fs::write(&path, config.to_string()).unwrap();
         let entry = Entry { id: "test".into(), path, context: "test".into(), server };
-        let (pane, window): (Entity<ClusterPane>, WindowHandle<_>) = crate::store::test_window(profile.path(), cx, |window, cx| {
-            crate::store::store(cx).update(cx, |store, cx| store.change_view("test", cx, |view| view.last_page = "/Pod".into()));
+        crate::store::test_window(profile, cx, |window, cx| {
+            crate::store::store(cx).update(cx, |store, cx| store.change_view("test", cx, |view| view.last_page = page.into()));
             ClusterPane::new(entry, window, cx)
-        });
+        })
+    }
+
+    #[gpui_kit::test]
+    fn each_page_offers_its_own_namespaces(cx: &mut TestAppContext) {
+        let profile = tempfile::tempdir().unwrap();
+        let role = Arc::new(Role::default());
+        let (pane, window) = connected(profile.path(), &role, "/Pod", cx);
         let names = |pane: &ClusterPane, cx: &gpui_kit::App| pane.namespaces.read(cx).all.clone();
 
         // The rules are enough for `n1`. Nobody told about `n3` yet, so it is hidden and the filter says that the check goes on.
@@ -618,7 +637,7 @@ mod tests {
         });
 
         // The answer adds the namespace to the same list, so the search and the scroll stay.
-        told.store(true, Ordering::Relaxed);
+        role.told.store(true, Ordering::Relaxed);
         wait(&pane, cx, "pod of n3", |pane, cx| rows(pane, cx) == ["one", "three"]);
         wait(&pane, cx, "end of the check", |pane, _| !pane.checks);
         cx.update(|cx| {
@@ -657,6 +676,56 @@ mod tests {
         open("/Pod", cx);
         wait(&pane, cx, "empty list", |pane, cx| rows(pane, cx).is_empty() && names(pane, cx) == ["n1", "n3"]);
         cx.update(|cx| assert_eq!(pane.read(cx).namespaces.read(cx).selected, ["n0"]));
+        // The page says why, and the filter stays, so the user can choose another namespace.
+        let reason = |pane: &ClusterPane, cx: &gpui_kit::App| pane.list.as_ref().and_then(|list| list.read(cx).denied()?.read(cx).details().map(str::to_owned));
+        wait(&pane, cx, "reason of the list", |pane, cx| reason(pane, cx).as_deref() == Some("no /api/v1/namespaces/n0/pods"));
+    }
+
+    #[gpui_kit::test]
+    fn a_page_that_the_role_refuses_says_so(cx: &mut TestAppContext) {
+        let profile = tempfile::tempdir().unwrap();
+        let role = Arc::new(Role::default());
+        role.told.store(true, Ordering::Relaxed);
+        let (pane, window) = connected(profile.path(), &role, "", cx);
+        let open = |page: &'static str, cx: &mut TestAppContext| cx.update_window(window.into(), |_, window, cx| pane.update(cx, |pane, cx| pane.navigate(page.into(), window, cx))).unwrap();
+        let reason = |pane: &ClusterPane, cx: &gpui_kit::App| pane.denied.as_ref().and_then(|denied| denied.read(cx).details().map(str::to_owned));
+
+        // Nobody chose the page of the cluster, so a user without the nodes starts with the workloads.
+        wait(&pane, cx, "workloads", |pane, _| pane.page == WORKLOADS && pane.overview.is_some());
+        wait(&pane, cx, "end of the check", |pane, _| !pane.checks);
+
+        // The items are there, and a click says why the page is empty.
+        cx.update_window(window.into(), |_, window, cx| {
+            window.render_frame(cx);
+            assert!(window.find("/Node").visible());
+            window.click(CLUSTER, cx);
+        }).unwrap();
+        wait(&pane, cx, "reason of the nodes", |pane, cx| pane.page == CLUSTER && reason(pane, cx).as_deref() == Some("no /api/v1/nodes"));
+        cx.update_window(window.into(), |_, window, cx| {
+            window.render_frame(cx);
+            assert!(window.find_all("denied-text").is_empty());
+            window.click("denied-details", cx);
+            window.render_frame(cx);
+            assert!(window.find("denied-text").visible());
+        }).unwrap();
+
+        // The cluster gives its reason once, also for another page that needs the same kind.
+        open("/Secret", cx);
+        wait(&pane, cx, "reason of the secrets", |pane, cx| reason(pane, cx).as_deref() == Some("no /api/v1/secrets"));
+        for page in ["/Pod", "/Secret", RELEASES, "/Secret"] {
+            open(page, cx);
+            cx.update(|cx| assert_eq!(reason(pane.read(cx), cx).is_some(), page != "/Pod", "{page}"));
+        }
+        assert_eq!(role.refused.load(Ordering::Relaxed), 1);
+
+        // After a new check the page opens.
+        open("/Node", cx);
+        role.granted.store(true, Ordering::Relaxed);
+        cx.update_window(window.into(), |_, window, cx| pane.update(cx, |pane, cx| pane.reload(window, cx))).unwrap();
+        wait(&pane, cx, "node", |pane, cx| pane.denied.is_none() && rows(pane, cx) == ["big"]);
+        open("/Secret", cx);
+        wait(&pane, cx, "second reason", |pane, cx| reason(pane, cx).is_some());
+        assert_eq!(role.refused.load(Ordering::Relaxed), 2);
     }
 
     #[test]

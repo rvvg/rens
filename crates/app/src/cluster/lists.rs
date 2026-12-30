@@ -35,6 +35,8 @@ impl ClusterPane {
         self.open = None;
         self.place.clear();
         self.waits = false;
+        self.denied = None;
+        self._refusal = Task::ready(());
         self.releases.clear();
         self.charts.clear();
         self._watch = Task::ready(());
@@ -249,7 +251,7 @@ impl ClusterPane {
         });
     }
 
-    pub(super) fn open_kind(&mut self, cluster: &Cluster, kind: Arc<Kind>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_kind(&mut self, cluster: &Arc<Cluster>, kind: Arc<Kind>, window: &mut Window, cx: &mut Context<Self>) {
         let table = kind.table.to_string();
         let layout = self.layout(&table, cx);
         let filters = kind.namespaced.then(|| self.namespaces.clone().into());
@@ -264,7 +266,7 @@ impl ClusterPane {
     }
 
     /// Fills the open list from the namespaces where the role allows it now. Its rows from these namespaces stay.
-    pub(super) fn follow_kind(&mut self, cluster: &Cluster, kind: Arc<Kind>, list: &Entity<ListView>, cx: &mut Context<Self>) {
+    pub(super) fn follow_kind(&mut self, cluster: &Arc<Cluster>, kind: Arc<Kind>, list: &Entity<ListView>, cx: &mut Context<Self>) {
         let table = kind.table.to_string();
         self.place = self.place(cx);
         self.show_names(cx);
@@ -274,12 +276,12 @@ impl ClusterPane {
             self._watch = Task::ready(());
             self._extra.clear();
             self.keeps = None;
-            let error = if cluster.checking().is_some() {
-                format!("Rens still checks where your role allows you to list {}.", kind.title)
-            } else {
-                format!("Your role does not allow you to list {} in the chosen namespaces.", kind.title)
-            };
-            return list.update(cx, |list, cx| list.set_error(Some(error.into()), cx));
+            if cluster.checking().is_some() {
+                let error = format!("Rens still checks where your role allows you to list {}.", kind.title);
+                return list.update(cx, |list, cx| list.set_error(Some(error.into()), cx));
+            }
+            let denied = self.refusal(cluster, &kind.api, cx);
+            return list.update(cx, |list, cx| list.set_denied(denied, cx));
         };
         let namespaces = query.namespaces.clone();
         // The columns of a custom resource can change.

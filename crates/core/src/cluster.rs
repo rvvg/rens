@@ -44,7 +44,7 @@ pub struct Cluster {
     pub namespaces: Vec<String>,
     /// The namespaces come from the settings or the context, not from the cluster.
     pub namespaces_are_fixed: bool,
-    /// The kinds the cluster serves and the user may list, in the order of the sidebar.
+    /// The kinds the cluster serves and the user may list, in the order of the sidebar. `all_kinds` has the others too.
     pub kinds: Vec<Arc<Kind>>,
     /// Custom resources by group. Their columns are known only after `custom_kind`.
     pub custom: Vec<CustomResource>,
@@ -287,6 +287,40 @@ impl Cluster {
         all.into_iter().find(|api| api.group == group && api.kind == kind)
     }
 
+    /// The kinds that the cluster has, also those that the role does not allow.
+    pub fn all_kinds(&self) -> &[Arc<Kind>] {
+        &self.served.kinds
+    }
+
+    /// The same for the custom resources.
+    pub fn all_custom(&self) -> &[CustomResource] {
+        &self.served.custom
+    }
+
+    pub fn may_list(&self, api: &ApiResource) -> bool {
+        self.access.may_list(api)
+    }
+
+    /// Whether the role allows the kind nowhere. `false` while Rens cannot tell yet.
+    pub fn is_refused(&self, api: &ApiResource) -> bool {
+        self.access.is_refused(api)
+    }
+
+    /// Why the user may not list the kind. The questions about the rights have only a yes or a no, so this asks for the list itself.
+    pub async fn refusal(&self, api: &ApiResource, namespace: Option<&str>) -> Result<String> {
+        let is_namespaced = self.served.kinds.iter().any(|k| k.namespaced && k.api == *api) || self.served.custom.iter().any(|c| c.namespaced && c.api == *api);
+        let objects: Api<DynamicObject> = match namespace.filter(|_| is_namespaced) {
+            Some(namespace) => Api::namespaced_with(self.client.clone(), namespace, api),
+            None => Api::all_with(self.client.clone(), api),
+        };
+        match timed(objects.list_metadata(&ListParams::default().limit(1))).await {
+            Err(Error::Forbidden(text)) => Ok(text),
+            Err(error) => Err(error),
+            // The role can be a new one, or the two answers of the server do not agree.
+            Ok(_) => Ok(format!("The cluster said that your role does not allow you to list {}. Reload the page to check your permissions again.", api.plural)),
+        }
+    }
+
     /// The API of an object, when the cluster has it and the user may list it or read single objects.
     pub fn api(&self, api_version: &str, kind: &str) -> Option<&ApiResource> {
         let group = crate::kinds::group_of(api_version);
@@ -333,11 +367,6 @@ impl Cluster {
             Some("configmap" | "configmaps") => "ConfigMap",
             _ => "Secret",
         }
-    }
-
-    /// Whether the user can see releases. The right to list config maps alone says nothing, because Helm usually keeps none there.
-    pub fn can_list_helm_releases(&self) -> bool {
-        ["Secret", self.helm_storage()].iter().any(|kind| self.kind("", kind).is_some())
     }
 
     /// Reads the CRD of a custom resource for its columns. A user who may not read it gets a few usual ones.
@@ -395,19 +424,11 @@ pub mod tests {
     fn the_releases_show_where_helm_keeps_them() {
         use futures::StreamExt;
         let client = crate::connection::tests::server(|_| futures::stream::empty().boxed());
-        let shows = |kinds: &[&str], driver: Option<&str>| {
+        for (driver, kind) in [(None, "Secret"), (Some(""), "Secret"), (Some("secret"), "Secret"), (Some("configmap"), "ConfigMap"), (Some("configmaps"), "ConfigMap")] {
             let mut cluster = cluster(client.clone());
-            cluster.kinds.retain(|kind| kinds.contains(&&*kind.api.kind));
             let env = driver.map(|driver| ("HELM_DRIVER".into(), driver.into())).into_iter().collect();
             cluster.connection = crate::connection::tests::connection_with(client.clone(), env);
-            cluster.can_list_helm_releases()
-        };
-        let (secrets, maps) = (&["Secret"][..], &["ConfigMap"][..]);
-        for driver in [None, Some(""), Some("secret"), Some("configmap"), Some("configmaps")] {
-            let is_map = driver.is_some_and(|driver| driver.starts_with("configmap"));
-            assert!(shows(&["Secret", "ConfigMap"], driver) && shows(secrets, driver), "{driver:?}");
-            assert_eq!(shows(maps, driver), is_map, "{driver:?}");
-            assert!(!shows(&[], driver) && !shows(&["Pod"], driver), "{driver:?}");
+            assert_eq!(cluster.helm_storage(), kind, "{driver:?}");
         }
     }
 

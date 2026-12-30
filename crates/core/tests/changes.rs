@@ -799,7 +799,7 @@ fn streams_go_on_after_a_lost_connection() {
             loop {
                 match rows.next().await {
                     watch::Update::Change(rows, _) | watch::Update::Reset(_, rows) if rows.iter().any(|r| *r.name == *name) => return,
-                    watch::Update::Failed(_, error) => panic!("{error}"),
+                    watch::Update::Failed(_, error, _) => panic!("{error}"),
                     _ => {}
                 }
             }

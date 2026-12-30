@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="google-site-verification" content="3lHhvPi1qvxhQYnWv7dIVA_SXQ2wukisUWg3_MIx1W8" />
+  <title>{{title}}</title>
+  <meta name="description" content="{{description}}">
+  <link rel="canonical" href="{{url}}">
+  <link rel="icon" href="{{root}}assets/icon.png">
+  <meta name="theme-color" content="#08121c">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Rens">
+  <meta property="og:url" content="{{url}}">
+  <meta property="og:title" content="{{title}}">
+  <meta property="og:description" content="{{description}}">
+  <meta property="og:image" content="{{social}}">
+  <meta property="og:image:alt" content="Rens, a native Kubernetes desktop app written in Rust">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="preload" href="{{root}}assets/inter.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="{{root}}assets/site.css">
+  <noscript><style>#menu,.command button,.switch{display:none}header{flex-wrap:wrap;height:auto;padding-block:12px}nav{display:flex;position:static;order:3;flex-wrap:wrap;gap:14px;width:100%;margin-top:12px;padding:0;border:0;background:none}</style></noscript>
+  <script defer src="{{root}}assets/site.js"></script>
+  {{schema}}
+</head>
+<body class="{{page}}">
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="wrap">
+    <a class="brand" href="{{root}}"><img src="{{root}}assets/icon.png" width="40" height="40" alt="">Rens</a>
+    <nav id="links" aria-label="Main">
+      <a href="{{root}}#features">Features</a>
+      <a href="{{root}}lens-alternative/">Compare</a>
+      <a href="{{root}}benchmarks/">Benchmarks</a>
+      <a href="{{root}}docs/">Docs</a>
+      <a href="{{root}}faq/">FAQ</a>
+    </nav>
+    <a class="git" href="{{repo}}">{{github}}GitHub {{external}}</a>
+    <button id="menu" aria-label="Toggle navigation" aria-expanded="false" aria-controls="links">{{menu}}</button>
+  </header>
+  <main id="main">{{content}}</main>
+  <footer class="wrap">
+    <a class="brand" href="{{root}}"><img src="{{root}}assets/icon.png" alt="" width="32" height="32">Rens</a>
+    <a href="{{root}}install/">Download</a>
+    <a href="{{repo}}/releases">Releases</a>
+    <a href="{{repo}}/issues">Report an issue</a>
+    <a href="{{repo}}/blob/develop/LICENSE">Apache 2.0</a>
+    <a href="{{repo}}">{{github}} GitHub</a>
+    <small>Rens is an independent project. Lens and Freelens do not maintain or endorse it.</small>
+  </footer>
+</body>
+</html>

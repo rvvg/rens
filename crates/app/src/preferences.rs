@@ -6,7 +6,7 @@ use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants};
 use gpui_kit::component::color_picker::{ColorPicker, ColorPickerEvent, ColorPickerState};
 use gpui_kit::component::dialog::DialogButtonProps;
-use gpui_kit::component::input::{Editor, EditorState, Input, InputEvent, InputState};
+use gpui_kit::component::input::{Editor, EditorState, Input, InputEvent, InputState, NumberInput};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::select::{Select, SelectEvent};
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
@@ -133,6 +133,10 @@ const FIELDS: [Field; 11] = [
     },
 ];
 
+fn is_font_size(ix: usize) -> bool {
+    matches!(ix, EDITOR_SIZE | TERMINAL_SIZE)
+}
+
 const COMPUTER_ZONE: &str = "The time zone of this computer";
 /// Stands for an empty name in the settings.
 const OWN_FONT: &str = "RobotoMono Nerd Font (the font of Rens)";
@@ -202,7 +206,10 @@ impl PreferencesPage {
         let mut _events = Vec::new();
         let mut fields = Vec::new();
         for (ix, field) in FIELDS.iter().enumerate() {
-            let input = cx.new(|cx| InputState::new(window, cx).placeholder(field.placeholder).default_value((field.read)(&now)));
+            let input = cx.new(|cx| {
+                let input = InputState::new(window, cx).placeholder(field.placeholder).default_value((field.read)(&now));
+                if is_font_size(ix) { input.min(10.).max(50.) } else { input }
+            });
             _events.push(cx.subscribe(&input, move |this: &mut Self, input, event, cx| {
                 if matches!(event, InputEvent::Change) {
                     let (value, mut is_good) = (input.read(cx).value().trim().to_owned(), true);
@@ -308,7 +315,12 @@ impl PreferencesPage {
         } else {
             Some((field.help, p.text_color_secondary)).filter(|(help, _)| !help.is_empty())
         };
-        section(field.title, cx).child(Input::new(input).disabled(disabled).aria_label(field.title)).children(note.map(|(text, color)| div().text_size(px(12.)).text_color(color).child(text)))
+        let input = if is_font_size(ix) {
+            div().w(px(130.)).flex().child(NumberInput::new(input).disabled(disabled).accessibility_label(field.title)).into_any_element()
+        } else {
+            Input::new(input).disabled(disabled).aria_label(field.title).into_any_element()
+        };
+        section(field.title, cx).child(input).children(note.map(|(text, color)| div().text_size(px(12.)).text_color(color).child(text)))
     }
 
     fn font(&self, ix: usize, cx: &App) -> Div {
@@ -856,6 +868,22 @@ mod tests {
         assert_eq!(rows(crate::theme::MONO), (vec![OWN_FONT.into(), "iosevka".into(), "Menlo".into()], 0));
         assert_eq!(rows("Menlo"), (vec![OWN_FONT.into(), "iosevka".into(), "Menlo".into()], 2));
         assert_eq!(rows("Arial"), (vec![OWN_FONT.into(), "Arial".into(), "iosevka".into(), "Menlo".into()], 1));
+    }
+
+    #[gpui_kit::test]
+    fn a_button_changes_the_size_of_its_own_font(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let (page, window) = crate::store::test_window(dir.path(), cx, PreferencesPage::new);
+        for (tab, button, sizes) in [(Tab::Editor, "increment", (13., 12.)), (Tab::Terminal, "decrement", (13., 11.))] {
+            cx.update_window(window.into(), |_, window, cx| {
+                page.update(cx, |page, cx| page.show(tab, window, cx));
+                window.render_frame(cx);
+                window.click(button, cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+            assert_eq!(cx.update(|cx| (super::preferences(cx).editor_configuration.font_size, super::preferences(cx).terminal_config.font_size)), sizes);
+        }
     }
 
     #[gpui_kit::test]

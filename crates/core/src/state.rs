@@ -514,8 +514,8 @@ impl State {
     }
 
     /// Reads the stores of Freelens or `OpenLens` and changes nothing there. `None`: the folder has none.
-    /// A broken part keeps its default, and the notes name it.
-    pub fn of_app(folder: &Path) -> Option<(Self, Vec<String>)> {
+    /// A broken part keeps its default, and the notes name it. The paths are the kubeconfigs that only the user can add, see `is_guarded`.
+    pub fn of_app(folder: &Path) -> Option<(Self, Vec<String>, Vec<PathBuf>)> {
         if !["lens-cluster-store.json", "lens-user-store.json"].iter().any(|file| folder.join(file).exists()) {
             return None;
         }
@@ -544,6 +544,10 @@ impl State {
             preferences: field_by_field(user.at("/preferences"), "preference", &mut notes),
             ..Default::default()
         };
+        // The page of the import counts the clusters before the user answers, so a read of these files would bring a question of macOS.
+        let (guarded, open): (Vec<_>, Vec<_>) = std::mem::take(&mut state.preferences.sync_kubeconfig_entries).into_iter().partition(|e| is_guarded(&files::expand(&e.file_path)));
+        state.preferences.sync_kubeconfig_entries = open;
+        let guarded = guarded.iter().map(|e| files::expand(&e.file_path)).collect();
         for cluster in &state.clusters {
             let path = format!("lens-local-storage/{}.json", cluster.id);
             let store = folder.join(path);
@@ -563,7 +567,7 @@ impl State {
             };
             state.views.insert(cluster.id.clone(), view);
         }
-        Some((state, notes))
+        Some((state, notes, guarded))
     }
 
     pub fn settings(&self, id: &str) -> Option<&ClusterSettings> {
@@ -680,6 +684,11 @@ fn field_by_field<T: DeserializeOwned + Default>(value: &Value, what: &str, note
         }
     }
     serde_json::from_value(Value::Object(good)).unwrap_or_default()
+}
+
+/// macOS asks the user before an app reads these folders. It does not ask about a file that the user chooses in a dialog.
+fn is_guarded(path: &Path) -> bool {
+    cfg!(target_os = "macos") && ["Desktop", "Documents", "Downloads"].iter().any(|folder| path.starts_with(files::home().join(folder)))
 }
 
 /// The folder of the settings of an app on this system.
@@ -802,8 +811,8 @@ mod tests {
         let path = dir.0.join("Rens/state.json");
         let mut state = State::load(&path).unwrap();
         assert!(state.first_start && state.preferences.paths().is_empty() && !state.preferences.sync_kubeconfig_env);
-        let (app, notes) = State::of_app(&freelens).unwrap();
-        assert_eq!(notes.len(), 3, "{notes:?}");
+        let (app, notes, guarded) = State::of_app(&freelens).unwrap();
+        assert!(notes.len() == 3 && guarded.is_empty(), "{notes:?}");
         state.import(false, vec![app]);
         // Freelens follows this folder, but it does not know `KUBECONFIG`.
         assert!(!state.first_start && state.preferences.paths() == [files::home().join(".kube")] && !state.preferences.sync_kubeconfig_env);
@@ -829,6 +838,18 @@ mod tests {
         std::fs::write(&path, "{").unwrap();
         assert!(State::load(&path).is_err());
         assert!(State::of_app(&dir.0.join("none")).is_none());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_import_does_not_follow_files_that_macos_asks_about() {
+        let dir = TempDir::new("guarded");
+        let downloads = files::home().join("Downloads/a.yaml");
+        let entries = [downloads.to_str().unwrap(), "~/Documents/kube", "~/DownloadsOther/b", "/k"].map(|path| serde_json::json!({"filePath": path}));
+        std::fs::write(dir.0.join("lens-user-store.json"), serde_json::json!({"preferences": {"syncKubeconfigEntries": entries}}).to_string()).unwrap();
+        let (app, notes, guarded) = State::of_app(&dir.0).unwrap();
+        assert_eq!(app.preferences.paths(), [files::home().join("DownloadsOther/b"), "/k".into()]);
+        assert_eq!((notes.len(), guarded), (0, vec![downloads, files::home().join("Documents/kube")]));
     }
 
     #[test]

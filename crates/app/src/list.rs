@@ -17,6 +17,7 @@ use rens_core::model::{Brick, Cell, Issue, Meter, ObjectRef, Row};
 use rens_core::table::{self, By, Change};
 use rens_core::watch::{Errors, POLL, Update};
 
+use crate::denied::Denied;
 use crate::icons::Icons;
 use crate::theme::{pal, tone};
 use crate::ui::{self, px};
@@ -111,6 +112,8 @@ pub struct ListView {
     is_unfilled: bool,
     errors: Errors,
     error: Option<SharedString>,
+    /// The role of the user does not allow the list. It shows while there are no rows.
+    denied: Option<Entity<Denied>>,
     /// Left edges and widths of the head cells in the last frame.
     edges: Rc<RefCell<HashMap<usize, Bounds<Pixels>>>>,
     pub scroll: UniformListScrollHandle,
@@ -165,6 +168,7 @@ impl ListView {
             is_unfilled: false,
             errors: Errors::default(),
             error: None,
+            denied: None,
             edges: Rc::default(),
             scroll: UniformListScrollHandle::new(),
             _search,
@@ -174,6 +178,13 @@ impl ListView {
     pub fn update_rows(&mut self, update: Update, cx: &mut Context<Self>) {
         self.errors.see(&update);
         self.error = self.errors.text().map(Into::into);
+        // A small list has no place for the lock.
+        let refusal = self.error.clone().filter(|_| self.compact.is_none() && self.errors.is_forbidden());
+        match (refusal, &self.denied) {
+            (Some(text), Some(denied)) => denied.update(cx, |denied, cx| denied.set_details(text, cx)),
+            (Some(text), None) => self.denied = Some(cx.new(|_| Denied::new(Some(text)))),
+            (None, _) => self.denied = None,
+        }
         match update {
             Update::Reset(scope, rows) => {
                 self.rows.retain(|_, row| scope.is_some() && row.namespace != scope);
@@ -257,7 +268,7 @@ impl ListView {
 
     /// The rows come from another place now. Those of `namespaces` stay. An empty list means the whole cluster.
     pub fn restart(&mut self, namespaces: Option<&[String]>, cx: &mut Context<Self>) {
-        (self.loaded, self.polled, self.errors, self.error) = (false, false, Errors::default(), None);
+        (self.loaded, self.polled, self.errors, self.error, self.denied) = (false, false, Errors::default(), None, None);
         let stays = |row: &Row| namespaces.is_some_and(|all| all.is_empty() || row.namespace.as_deref().is_some_and(|own| all.iter().any(|n| n == own)));
         let before = self.rows.len();
         self.rows.retain(|_, row| stays(row));
@@ -269,8 +280,18 @@ impl ListView {
     }
 
     pub fn set_error(&mut self, error: Option<SharedString>, cx: &mut Context<Self>) {
-        (self.loaded, self.error) = (true, error);
+        (self.loaded, self.error, self.denied) = (true, error, None);
         cx.notify();
+    }
+
+    pub fn set_denied(&mut self, denied: Entity<Denied>, cx: &mut Context<Self>) {
+        (self.loaded, self.error, self.denied) = (true, None, Some(denied));
+        cx.notify();
+    }
+
+    /// What shows in place of the rows.
+    pub fn denied(&self) -> Option<&Entity<Denied>> {
+        self.denied.as_ref().filter(|_| self.rows.is_empty())
     }
 
     pub fn set_open(&mut self, uid: Option<Arc<str>>, cx: &mut Context<Self>) {
@@ -741,6 +762,7 @@ impl Render for ListView {
             None if count == 0 => Some(("Item list is empty".into(), p.text_color_secondary)),
             None => None,
         };
+        let denied = self.denied().cloned();
         div()
             .size_full()
             .relative()
@@ -760,25 +782,29 @@ impl Render for ListView {
                     .gap(px(16.))
                     .p(px(16.))
                     .child(div().text_size(px(16.)).text_color(p.text_color_tertiary).child(self.title.clone()))
-                    .child(div().flex_1().text_center().child(self.render_info()))
+                    .child(div().flex_1().text_center().children(denied.is_none().then(|| self.render_info())))
                     .children(self.filters.clone())
                     .child(div().w(px(220.)).child(Input::new(&self.search).cleanable(true).suffix(ui::material("search", ui::ICON_SMALLEST)))),
             ))
-            .child(self.render_head(cx))
-            // An error does not hide the rows that are already here.
-            .children(note.map(|(text, color)| div().flex_none().p(px(16.)).text_center().text_color(color).child(text)))
-            .child(
-                uniform_list(
-                    "rows",
-                    count,
-                    cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
-                        range.filter_map(|ix| this.render_row(ix, now, cx)).collect::<Vec<_>>()
-                    }),
-                )
-                .track_scroll(&self.scroll)
-                .flex_1()
-                .min_h_0(),
-            )
+            .map(|el| match denied {
+                Some(denied) => el.child(div().flex_1().min_h_0().flex().items_center().child(denied)),
+                None => el
+                    .child(self.render_head(cx))
+                    // An error does not hide the rows that are already here.
+                    .children(note.map(|(text, color)| div().flex_none().p(px(16.)).text_center().text_color(color).child(text)))
+                    .child(
+                        uniform_list(
+                            "rows",
+                            count,
+                            cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+                                range.filter_map(|ix| this.render_row(ix, now, cx)).collect::<Vec<_>>()
+                            }),
+                        )
+                        .track_scroll(&self.scroll)
+                        .flex_1()
+                        .min_h_0(),
+                    ),
+            })
             .children(self.render_buttons(cx))
     }
 }

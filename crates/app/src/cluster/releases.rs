@@ -16,7 +16,7 @@ impl Render for RepositoriesButton {
 }
 
 impl ClusterPane {
-    pub(super) fn open_releases(&mut self, cluster: &Cluster, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_releases(&mut self, cluster: &Arc<Cluster>, window: &mut Window, cx: &mut Context<Self>) {
         let (layout, filter) = (self.layout(helm::TABLE, cx), self.namespaces.clone());
         let list = cx.new(|cx| {
             let mut list = ListView::new("Releases", helm::columns(), layout, window, cx);
@@ -28,7 +28,7 @@ impl ClusterPane {
     }
 
     /// Fills the open list from the namespaces where the role allows it now.
-    pub(super) fn follow_releases(&mut self, cluster: &Cluster, list: &Entity<ListView>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn follow_releases(&mut self, cluster: &Arc<Cluster>, list: &Entity<ListView>, window: &mut Window, cx: &mut Context<Self>) {
         self.place = self.place(cx);
         let storage = cluster.helm_storage();
         let other = if storage == "Secret" { "ConfigMap" } else { "Secret" };
@@ -39,8 +39,10 @@ impl ClusterPane {
             Some((name, kind, query))
         }).collect();
         let hidden = (!kinds.iter().any(|(name, ..)| *name == storage)).then(|| format!("You may not list {storage}s here. Helm keeps its releases there."));
-        if let (true, Some(hidden)) = (kinds.is_empty(), &hidden) {
-            return list.update(cx, |list, cx| list.set_error(Some(hidden.clone().into()), cx));
+        if kinds.is_empty() && let Some(api) = cluster.served("", storage) {
+            let denied = self.refusal(cluster, api, cx);
+            self._watch = Task::ready(());
+            return list.update(cx, |list, cx| list.set_denied(denied, cx));
         }
         let lists: Vec<_> = kinds.into_iter().map(|(name, kind, query)| (name, cluster.follow(kind, query, move |object| Release::read(name, object)))).collect();
         self._watch = cx.spawn_in(window, async move |this, cx| {

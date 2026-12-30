@@ -25,9 +25,9 @@ impl Named<'_> {
 
 fn pages(cluster: &Cluster) -> Vec<Named<'_>> {
     let kind = |k: &'_ Arc<Kind>| key(&k.api.group, &k.api.kind);
-    let of = |menu: Menu| cluster.kinds.iter().filter(move |k| k.menu == menu);
+    let of = |menu: Menu| cluster.all_kinds().iter().filter(move |k| k.menu == menu);
     let mut out = Vec::new();
-    if cluster.kind("", "Node").is_some() {
+    if cluster.served("", "Node").is_some() {
         out.push(Named { page: CLUSTER.into(), group: None, title: "Cluster", api: None });
     }
     out.extend(of(Menu::Top).map(|k| Named { page: kind(k), group: None, title: &k.title, api: Some(&k.api) }));
@@ -35,7 +35,7 @@ fn pages(cluster: &Cluster) -> Vec<Named<'_>> {
         out.extend(own_pages(cluster, menu).map(|(page, title)| Named { page: (*page).into(), group: Some(group), title, api: None }));
         out.extend(of(menu).map(|k| Named { page: kind(k), group: Some(group), title: &k.title, api: Some(&k.api) }));
     }
-    out.extend(cluster.custom.iter().map(|c| Named { page: key(&c.api.group, &c.api.kind), group: Some("Custom Resources"), title: &c.api.kind, api: Some(&c.api) }));
+    out.extend(cluster.all_custom().iter().map(|c| Named { page: key(&c.api.group, &c.api.kind), group: Some("Custom Resources"), title: &c.api.kind, api: Some(&c.api) }));
     out
 }
 

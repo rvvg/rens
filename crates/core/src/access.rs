@@ -1,4 +1,4 @@
-//! Where the role of the user allows to read lists. Kinds and namespaces that it does not allow stay hidden.
+//! Where the role of the user allows to read lists. Namespaces that it does not allow stay hidden, and the page of such a kind says that the access is denied.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::time::Duration;
@@ -49,6 +49,8 @@ enum Place {
 #[derive(Clone, Debug, Default)]
 struct Known {
     lists: HashMap<Name, Place>,
+    /// The kinds that the role surely allows nowhere, also when more answers can come.
+    refused: HashSet<Name>,
     /// The kinds of which the user may read single objects.
     gets: HashSet<Name>,
     /// The namespaces where the role allows more than in the whole cluster. `None` when all of them show.
@@ -356,12 +358,12 @@ impl Check {
         // Without a namespace of its own the user would see nothing, so then each kind opens all. Before the end of the check nobody knows that.
         let shown = Some(shown).filter(|shown| !is_wide(shown.is_empty() && !is_open));
 
-        let mut lists = HashMap::new();
+        let (mut lists, mut refused) = (HashMap::new(), HashSet::new());
         for (ix, (kind, namespaced)) in self.kinds.iter().enumerate() {
             let place = match self.everywhere(ix) {
                 Some(true) => Place::Everywhere,
                 None => Place::Unknown,
-                Some(false) if !namespaced => continue,
+                Some(false) if !namespaced => Place::In(BTreeSet::new()),
                 Some(false) => Place::In(all().filter(|(n, name)| self.allows(ix, *n).unwrap_or_else(|| {
                     // The server could not tell, or there were too many questions.
                     let is_asked = self.answers.contains_key(&Question::In(ix, *n));
@@ -370,10 +372,12 @@ impl Check {
             };
             if place != Place::In(BTreeSet::new()) {
                 lists.insert(kind.clone(), place);
+            } else if !namespaced || all().all(|(n, _)| self.allows(ix, n) == Some(false)) {
+                refused.insert(kind.clone());
             }
         }
         let checked = (all().filter(|(n, _)| is_checked(*n)).count(), self.names.len());
-        Access(Some(Known { lists, gets: self.gets.clone(), shown, named: self.named.clone(), checked, is_open }))
+        Access(Some(Known { lists, refused, gets: self.gets.clone(), shown, named: self.named.clone(), checked, is_open }))
     }
 }
 
@@ -390,6 +394,11 @@ impl Access {
 
     pub(crate) fn may_list(&self, api: &ApiResource) -> bool {
         self.0.as_ref().is_none_or(|known| known.lists.contains_key(&name(api)))
+    }
+
+    /// Whether the role allows this kind nowhere, and no late answer can change that.
+    pub(crate) fn is_refused(&self, api: &ApiResource) -> bool {
+        self.0.as_ref().is_some_and(|known| !known.lists.contains_key(&name(api)) && (!known.is_open || known.refused.contains(&name(api))))
     }
 
     /// Whether the user may read single objects of this kind in some place.
@@ -776,6 +785,26 @@ pub(crate) mod tests {
         assert_eq!((access.checking(), check.is_needed(None)), (None, false));
         assert_eq!(shown(&access), ["n3", "n500", "n900", "n999"]);
         assert_eq!(places(&access, "Pod", &["n900", "n901"]), Some(vec!["n900".into()]));
+    }
+
+    #[test]
+    fn a_kind_is_refused_only_when_no_answer_can_change_it() {
+        let (client, _) = server(|_| told(&[], true), |_, _, _| Some(false));
+        let hangs = Arc::new(AtomicBool::new(true));
+        let client = slow(client, {
+            let hangs = hangs.clone();
+            move |_, namespace| !namespace.is_empty() && hangs.load(Ordering::Relaxed)
+        });
+        let mut check = start(&client, &["a".into()], &some_kinds()).unwrap();
+        assert!(RUNTIME.block_on(async { tokio::time::timeout(Duration::from_millis(300), check.run(None, None)).await }).is_err());
+        let refused = |check: &Check| ["Node", "Pod"].map(|kind| check.access().is_refused(&api(kind)));
+        assert!(!check.access().may_list(&api("Pod")));
+        assert_eq!(refused(&check), [true, false]);
+        hangs.store(false, Ordering::Relaxed);
+        RUNTIME.block_on(check.run(None, None)).unwrap();
+        assert_eq!(refused(&check), [true, true]);
+        // Nobody asked about the rights, so only the server can refuse.
+        assert!(!Access::default().is_refused(&api("Node")));
     }
 
     #[test]

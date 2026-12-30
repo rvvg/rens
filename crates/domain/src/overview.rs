@@ -804,7 +804,7 @@ mod tests {
         let mut lists = ClusterLists { nodes: items(&[node("n1", "worker", "v1.30.0")], Node::read), ..Default::default() };
         assert!(!ClusterFacts::of(&lists, "v1.30.0").is_ready);
         // A list that the cluster refuses is not waited for.
-        _ = lists.warnings.apply(Update::Failed(None, "no events".into()));
+        _ = lists.warnings.apply(Update::Failed(None, "no events".into(), true));
         let facts = ClusterFacts::of(&lists, "v1.30.0");
         assert!(facts.is_ready && facts.issues.is_none() && facts.workers.exists && !facts.control_plane.exists);
         assert_eq!((facts.nodes, facts.error.as_deref()), (1, Some("no events")));
@@ -817,7 +817,7 @@ mod tests {
         assert_eq!(claim_pods(&lists.pods), HashMap::from([((Some("a".into()), "data".into()), "p0, p1".to_owned())]));
 
         let mut lists = WorkloadLists { pods: lists.pods, ..Default::default() };
-        _ = lists.workloads[5].apply(Update::Failed(None, "no jobs".into()));
+        _ = lists.workloads[5].apply(Update::Failed(None, "no jobs".into(), true));
         let (all, errors) = counts(&lists);
         assert_eq!(all.iter().map(|c| c.is_loaded).collect::<Vec<_>>(), [true, false, false, false, false, false, true]);
         assert_eq!((all[0].total, errors), (2, vec!["no jobs".to_owned()]));
