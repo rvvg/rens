@@ -241,7 +241,7 @@ Keyboard shortcuts match Freelens, except for the shortcuts of the terminal. Sel
 - [~] Start-up. Tests cover creating and removing the login item file. Launching at login remains untested.
 - [x] Updates. Rens tells the user about a new version on GitHub and does not install it.
 - [x] Locale Timezone
-- [~] Font family. Rens bundles only RobotoMono for this setting and uses system fonts for other choices. Short names work too. `Liberation` finds Liberation Mono and `FiraCode` finds FiraCode Nerd Font. Unknown names fall back to RobotoMono.
+- [~] Font family. A list shows the installed fonts with characters of one width, and a preview shows the font in the editor and in the terminal. Rens bundles only RobotoMono for this setting and uses system fonts for other choices. Short names work too. `Liberation` finds Liberation Mono and `FiraCode` finds FiraCode Nerd Font. Unknown names fall back to RobotoMono.
 - [x] Font size
 - [~] Line numbers. The GPUI Kit editor supports On and Off. Relative and Interval are unavailable.
 - [~] Minimap. The GPUI Kit editor has no minimap.

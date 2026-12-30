@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use alacritty_terminal::Term;
-use alacritty_terminal::event::{Event as TermEvent, EventListener, WindowSize};
+use alacritty_terminal::event::{Event as TermEvent, EventListener, VoidListener, WindowSize};
 use alacritty_terminal::event_loop::{EventLoop, EventLoopSender, Msg};
 use alacritty_terminal::grid::{Dimensions, Scroll};
 use alacritty_terminal::index::{Column, Line, Point as CellPoint, Side};
@@ -20,7 +20,7 @@ use alacritty_terminal::sync::FairMutex;
 use alacritty_terminal::term::cell::{Flags, Hyperlink};
 use alacritty_terminal::term::{Config, Osc52, TermMode};
 use alacritty_terminal::tty::{self, Options, Shell};
-use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor, Rgb};
+use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor, Processor, Rgb};
 use futures::StreamExt;
 use futures::channel::mpsc;
 use gpui_kit::component::input::{Copy, Paste};
@@ -656,9 +656,7 @@ impl Render for Terminal {
         let screen = canvas(
             move |bounds, window, _| {
                 let font = font(family);
-                let system = window.text_system();
-                let width = system.ch_advance(system.resolve_font(&font), font_size).unwrap_or(font_size * 0.6);
-                let cell = size(width, (font_size * 1.35).round());
+                let cell = cell(window.text_system(), &font, font_size);
                 let grid = Grid {
                     origin: bounds.origin,
                     cell,
@@ -736,6 +734,36 @@ impl Render for Terminal {
     }
 }
 
+fn cell(system: &TextSystem, font: &Font, font_size: Pixels) -> Size<Pixels> {
+    let width = system.ch_advance(system.resolve_font(font), font_size).unwrap_or(font_size * 0.6);
+    size(width, (font_size * 1.35).round())
+}
+
+/// What the settings show. A line feed alone keeps the column, so each line ends with `\r\n`.
+const SAMPLE: &str = "\x1b[1;32mrens\x1b[0m:\x1b[1;34m~\x1b[0m$ kubectl get pods\r\n\
+    NAME          READY   STATUS             RESTARTS\r\n\
+    api-7d9f      1/1     \x1b[32mRunning\x1b[0m            0\r\n\
+    worker-0      0/1     \x1b[33mPending\x1b[0m            0\r\n\
+    cache-x2k     0/1     \x1b[31mCrashLoopBackOff\x1b[0m   12\r\n\
+    \x1b[1mbold\x1b[0m \x1b[3mitalic\x1b[0m \x1b[4munderline\x1b[0m  0O 1lI  {}[]() => != ┌─┐\r\n\
+    \x1b[1;32mrens\x1b[0m:\x1b[1;34m~\x1b[0m$ ";
+
+/// The screen of a terminal without a program, in the font and the colours of the settings.
+pub fn sample(cx: &App) -> Div {
+    let palette = cx.global::<ActiveTheme>().terminal.clone();
+    let config = &store(cx).read(cx).state.preferences.terminal_config;
+    let (font, font_size) = (font(theme::mono(&config.font_family, cx)), px(config.font_size.clamp(6., 60.)));
+    let cell = cell(cx.text_system(), &font, font_size);
+    // The size does not follow the window, because a table with wrapped lines shows nothing.
+    let grid = Grid { cell, columns: 60, lines: SAMPLE.lines().count(), ..Grid::default() };
+    let mut term = Term::new(Config::default(), &grid, VoidListener);
+    let mut parser: Processor = Processor::new();
+    parser.advance(&mut term, SAMPLE.as_bytes());
+    let frame = Frame::new(&term, cell, &palette, &font, true, None);
+    let screen = canvas(|_, _, _| (), move |bounds, (), window, cx| frame.paint(bounds.origin, font_size, window, cx));
+    div().p(px(PADDING)).bg(palette.background).overflow_hidden().child(screen.w_full().h(cell.height * grid.lines as f32))
+}
+
 /// Cells of one line that are drawn together.
 struct Segment {
     line: usize,
@@ -777,7 +805,7 @@ struct Frame {
 }
 
 impl Frame {
-    fn new(term: &Term<Proxy>, cell: Size<Pixels>, palette: &TerminalPalette<Hsla>, font: &Font, focused: bool, link: Option<&RangeInclusive<CellPoint>>) -> Self {
+    fn new<T: EventListener>(term: &Term<T>, cell: Size<Pixels>, palette: &TerminalPalette<Hsla>, font: &Font, focused: bool, link: Option<&RangeInclusive<CellPoint>>) -> Self {
         let content = term.renderable_content();
         let offset = content.display_offset as i32;
         let (mut segments, mut boxes) = (Vec::<Segment>::new(), Vec::<(usize, usize, usize, Hsla)>::new());
