@@ -114,7 +114,8 @@ Download a package and `SHA256SUMS` from [GitHub Releases](https://github.com/rv
 | Windows x64 | ZIP | Extract the archive and run `rens.exe`. The executable is unsigned. Install `kubectl` and `helm` separately and add them to `PATH`. |
 | Linux x64 | tar.gz | Extract the archive and run `./rens` from its directory. The build targets Ubuntu 24.04 with Wayland or X11. |
 
-On macOS, this command installs Rens in Applications. The same command updates it. Quit Rens first.
+On macOS, this command installs Rens in Applications. The same command updates it.
+If Rens is open, the command asks before it closes Rens, and opens it again after the update.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/rvvg/rens/main/scripts/install-macos.sh | sh
