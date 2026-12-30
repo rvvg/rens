@@ -45,7 +45,7 @@ This checklist is based on the Freelens source at tag `v2.2.0`.
 - [x] Ingresses (`network_ingresses`): Name, Namespace, Class, LoadBalancers, Rules, Age
 - [x] Network Policies (`network_policies`): Name, Namespace, Policy Types, Age
 - [x] Services (`network_services`): Name, Namespace, Type, Cluster IP, External IP, Ports, Age, Status
-- [x] Nodes (`nodes`): Name, CPU, Memory, Disk, Pods, Instance Type, Node Group, Capacity, Roles, Taints, Version, Kernel Version, Internal IP, Age, Schedulable, Conditions.
+- [x] Nodes (`nodes`): Name, CPU, Memory, Disk, Pods, Instance Type, Node Group, Capacity, Roles, Taints, Version, Kernel Version, Internal IP, Age, Schedulable, Conditions. Rens also lists the taints in the tip of their number.
 - [~] Pod Security Policies (`access_pod_security_policies`): Name, Privileged, Volumes, Age. Recent Kubernetes versions no longer support this resource kind.
 - [x] Storage Classes (`storage_classes`): Name, Provisioner, Reclaim Policy, Default, Age
 - [x] Volume Attachments (`storage_volume_attachments`): Name, Attacher, Node, Persistent Volume, Attached, Age
@@ -69,6 +69,7 @@ This checklist is based on the Freelens source at tag `v2.2.0`.
 ### Differences
 
 - Rens corrects the reversed Desired and Current columns in the Freelens Replication Controllers list.
+- Rens sorts Persistent Volumes by Claim too.
 
 ## Details panels
 
@@ -183,6 +184,7 @@ All actions were tested through the UI on a kind cluster.
 ### Differences
 
 - On Linux and Windows, Ctrl+Shift+C and Ctrl+Shift+V copy and paste in a terminal. Freelens opens the catalog with Ctrl+Shift+C.
+- On Linux and Windows, Ctrl with W, R, Q, `[` or `]` goes to the program in a terminal. Outside a terminal they are shortcuts of the app.
 - When a program in a terminal uses the mouse, such as `vim` or `htop`, it gets the clicks and the wheel. Hold Shift to select text.
 - ⌘+click (Ctrl+click on Linux and Windows) opens a web address in a terminal.
 - Shift with Page Up, Page Down, Home and End shows the history of a terminal.

@@ -26,11 +26,7 @@ pub fn node(n: &Value) -> Vec<Detail> {
             field("Kubelet version", info, "/kubeletVersion"),
         ]);
     }
-    let taint = |t: &Value| match t.str("/value") {
-        "" => format!("{}:{}", t.str("/key"), t.str("/effect")),
-        value => format!("{}={value}:{}", t.str("/key"), t.str("/effect")),
-    };
-    out.extend(super::badge_list("Taints", n.list("/spec/taints").iter().map(taint).collect()));
+    out.extend(super::badge_list("Taints", n.list("/spec/taints").iter().map(list::taint).collect()));
     // Freelens draws these in the colour of an error on a healthy node.
     out.extend(conditions(n, &["MemoryPressure", "DiskPressure", "PIDPressure", "NetworkUnavailable"]));
     for (title, path) in [("Capacity", "/capacity"), ("Allocatable", "/allocatable")] {

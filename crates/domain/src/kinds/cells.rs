@@ -307,6 +307,15 @@ pub(crate) fn node_roles(node: &Value) -> String {
     roles.join(", ")
 }
 
+/// `key=value:effect`, as kubectl writes it.
+pub(crate) fn taint(taint: &Value) -> String {
+    let (key, effect) = (taint.str("/key"), taint.str("/effect"));
+    match taint.str("/value") {
+        "" => format!("{key}:{effect}"),
+        value => format!("{key}={value}:{effect}"),
+    }
+}
+
 pub fn node(node: &Value) -> Cells {
     let address = |kind| node.list("/status/addresses").iter().find(|a| a.str("/type") == kind).map_or("", |a| a.str("/address"));
     let or_unknown = |text: &str| Cell::text(if text.is_empty() { "<unknown>" } else { text });
@@ -318,7 +327,6 @@ pub fn node(node: &Value) -> Cells {
     if unschedulable {
         active.push(("SchedulingDisabled".into(), condition_tone("SchedulingDisabled")));
     }
-    let taints = node.list("/spec/taints").len();
     // `overview::fill_node` adds the numbers in use.
     let meter = |name| {
         let allocatable = node.at("/status/allocatable").get(name).and_then(|v| format::quantity(&text(v)));
@@ -344,7 +352,7 @@ pub fn node(node: &Value) -> Cells {
         )),
         Cell::text(capacity_type(node)),
         Cell::text(node_roles(node)),
-        num(i64::try_from(taints).unwrap_or(i64::MAX)),
+        Cell::Count(node.list("/spec/taints").iter().map(|t| shared(&taint(t))).collect()),
         or_unknown(node.str("/status/nodeInfo/kubeletVersion")),
         or_unknown(node.str("/status/nodeInfo/kernelVersion")),
         Cell::text(address("InternalIP")),

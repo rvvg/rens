@@ -650,8 +650,22 @@ pub fn render_cell<V: EventEmitter<ListEvent>>(ix: usize, cell: &Cell, now: i64,
             .children(tags.iter().map(|(text, t)| div().text_color(tone(*t, cx)).child(SharedString::from(text.clone()))))
             .into_any_element(),
         Cell::Issue(issue) => render_issue(issue, now, cx),
+        Cell::Count(items) => render_count(ix, items),
         Cell::Bricks(bricks) => div().flex().gap(px(7.)).children(bricks.iter().map(|b| brick(b, cx))).into_any_element(),
     }
+}
+
+/// The number of the items. Its tip has one item in a line.
+fn render_count(ix: usize, items: &[Arc<str>]) -> AnyElement {
+    let tip = SharedString::from(items.join("\n"));
+    div()
+        .id(("count", ix))
+        // The tip comes over the whole cell, because one digit is hard to hit.
+        .w_full()
+        .child(SharedString::from(items.len().to_string()))
+        .when(!tip.is_empty(), |el| el.tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).max_w(px(500.)).build(window, cx)))
+        .test_support()
+        .into_any_element()
 }
 
 /// A warning icon. Its tip says what is wrong.
@@ -807,6 +821,25 @@ mod tests {
             list.layout.toggled = vec!["usage".into()];
             assert!(!list.is_shown(usage));
         });
+    }
+
+    #[gpui_kit::test]
+    fn volumes_are_sorted_by_claim(cx: &mut TestAppContext) {
+        let profile = tempfile::tempdir().unwrap();
+        let kind = KINDS.iter().find(|k| k.api.kind == "PersistentVolume").unwrap();
+        let (list, _window) = crate::store::test_window(profile.path(), cx, |window, cx| ListView::new("Volumes", kind.columns.to_vec().into(), Layout::default(), window, cx));
+        let volume = |name: &str, claim| Arc::new(kind.row(&serde_json::json!({"metadata": {"name": name, "uid": name}, "spec": {"claimRef": claim}})));
+        let claim = |name: &str| serde_json::json!({"namespace": "a", "name": name});
+        let rows = vec![volume("v1", claim("data-10")), volume("v2", claim("data-2")), volume("v3", serde_json::Value::Null), volume("v4", claim("cache"))];
+        list.update(cx, |list, cx| {
+            list.update_rows(Update::Reset(None, rows), cx);
+            list.update_rows(Update::Complete, cx);
+            list.sort_by(kind.column("claim").unwrap(), cx);
+        });
+        // A volume without a claim comes first.
+        assert_eq!(names(&list, cx), ["v3", "v4", "v2", "v1"]);
+        list.update(cx, |list, cx| list.sort_by(kind.column("claim").unwrap(), cx));
+        assert_eq!(names(&list, cx), ["v1", "v2", "v4", "v3"]);
     }
 
     /// The changes during a sort in the background are not lost, and the search and the order of now win.

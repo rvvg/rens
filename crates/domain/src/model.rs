@@ -68,6 +68,8 @@ pub enum Cell {
     /// Several short texts, each with its own colour, such as conditions.
     Tags(Box<[(Arc<str>, Tone)]>),
     Bricks(Box<[Brick]>),
+    /// Drawn as the number of the items. The tip lists them.
+    Count(Box<[Arc<str>]>),
     Link(Arc<str>, Box<ObjectRef>),
     Meter(Box<Meter>),
     /// The object needs attention.
@@ -111,6 +113,7 @@ impl Cell {
             Self::Empty | Self::Age(_) | Self::Bricks(_) => String::new(),
             Self::Bool(value) => if *value { "True" } else { "False" }.into(),
             Self::Text(t) | Self::Namespace(t) | Self::Number(_, t) | Self::Status(t, _) | Self::Link(t, _) => t.to_string(),
+            Self::Count(items) => items.len().to_string(),
             Self::Meter(meter) => meter.text.to_string(),
             Self::Issue(issue) => issue.event.as_ref().map_or(&*issue.own, |(text, _)| text).to_owned(),
             Self::Tags(tags) => tags.iter().map(|(t, _)| &**t).collect::<Vec<_>>().join(", "),
@@ -124,6 +127,7 @@ impl Cell {
             // An older object has the greater age.
             (Self::Age(a), Self::Age(b)) => b.cmp(a),
             (Self::Bricks(a), Self::Bricks(b)) => a.len().cmp(&b.len()),
+            (Self::Count(a), Self::Count(b)) => a.len().cmp(&b.len()),
             (Self::Empty, Self::Empty) => Ordering::Equal,
             (Self::Empty, _) => Ordering::Less,
             (_, Self::Empty) => Ordering::Greater,
