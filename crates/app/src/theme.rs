@@ -40,8 +40,9 @@ pub fn mono_fonts(cx: &App) -> Task<Vec<String>> {
         let mut names = system.all_font_names();
         names.retain(|name| name != MONO && !name.starts_with('.'));
         // GPUI keeps each font that it measures in memory, and macOS has hundreds. So macOS names the fonts, and only the ones that it can miss are measured.
+        // shortcut: macOS does not mark each such font, and one with an unusual name is not in the list. Measure all fonts when somebody misses one.
         #[cfg(target_os = "macos")]
-        names.retain(|name| flagged.contains(name) || ["mono", "code", "nerd"].iter().any(|part| name.to_lowercase().contains(part)) && is_mono(name));
+        names.retain(|name| flagged.contains(name) || ["mono", "code", "nerd", "fixed", "term", "consol"].iter().any(|part| name.to_lowercase().contains(part)) && is_mono(name));
         #[cfg(not(target_os = "macos"))]
         names.retain(|name| is_mono(name));
         names
