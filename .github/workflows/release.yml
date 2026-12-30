@@ -206,13 +206,23 @@ jobs:
           sha256sum "Rens-$version-macos-arm64.dmg" "Rens-$version-windows-x64.zip" "Rens-$version-linux-x64.tar.gz" > SHA256SUMS
           notes='Download the DMG for Apple Silicon, the ZIP for Windows x64, or the tar.gz for Linux x64.
 
-          **macOS:** this command installs or updates Rens in Applications, and macOS opens it without a question:
+          **macOS with Homebrew:** install Rens with the first command. For an update, quit Rens and run the second one. A new version can reach Homebrew some hours after the release.
+
+          ```sh
+          brew install --cask rvvg/tap/rens
+          ```
+
+          ```sh
+          brew update && brew upgrade --cask rvvg/tap/rens
+          ```
+
+          **macOS without Homebrew:** this command installs or updates Rens in Applications, and macOS opens it without a question:
 
           ```sh
           curl -fsSL https://raw.githubusercontent.com/rvvg/rens/main/scripts/install-macos.sh | sh
           ```
 
-          Apple did not notarize the app. If you download the DMG with a browser, allow Rens in System Settings, Privacy & Security, Open Anyway.
+          Apple did not notarize the app. If macOS blocks Rens after Homebrew or a download with a browser, allow it in System Settings, Privacy & Security, Open Anyway.
 
           **Windows:** the executable is unsigned. Install kubectl and Helm separately and add them to PATH.'
           # The text of the merged pull request says what changed.

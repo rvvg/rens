@@ -1117,6 +1117,28 @@ mod tests {
         });
     }
 
+    #[gpui_kit::test]
+    fn a_click_beside_the_details_closes_them(cx: &mut TestAppContext) {
+        let profile = tempfile::tempdir().unwrap();
+        let (shell, window) = open(profile.path(), cx);
+        let mut click = |at: &'static str| {
+            cx.update_window(window.into(), |_, window, cx| {
+                shell.update(cx, |shell, cx| {
+                    shell.page = Page::Catalog;
+                    shell.show_details(Some("catalog-entity".into()), cx);
+                });
+                window.render_frame(cx);
+                assert!(window.try_find("close-drawer").is_some());
+                window.click(at, cx);
+                window.render_frame(cx);
+                window.try_find("close-drawer").is_some()
+            })
+            .unwrap()
+        };
+        assert!(click("copy-name/General: Catalog"));
+        assert!(!click("Name"));
+    }
+
     #[test]
     fn a_sleep_is_seen() {
         let seconds = Duration::from_secs_f32;
