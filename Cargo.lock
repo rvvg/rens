@@ -6597,7 +6597,7 @@ checksum = "19b30a45b0cd0bcca8037f3d0dc3421eaf95327a17cad11964fb8179b4fc4832"
 
 [[package]]
 name = "rens"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "alacritty_terminal",
  "futures",
@@ -6619,7 +6619,7 @@ dependencies = [
 
 [[package]]
 name = "rens-core"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "flate2",
  "futures",
@@ -6645,7 +6645,7 @@ dependencies = [
 
 [[package]]
 name = "rens-domain"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "jiff 0.2.46",
  "jsonpath-rust",
