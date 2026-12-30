@@ -209,6 +209,10 @@ Rens uses `$SHELL` on macOS and Linux. If the executable is missing, Rens
 checks the account's login shell and falls back to `/bin/sh`. Windows uses
 `COMSPEC`. No particular Unix shell needs to be installed beyond the system shell.
 
+An app started from Finder or from a desktop menu gets a short `PATH`. Rens therefore asks the same
+shell for its environment and gives it to credential plugins, `kubectl` and `helm`. At the end of `PATH`
+it adds its own `PATH` and the usual folders of Homebrew and `gcloud`.
+
 ## Development
 
 Use a Rust toolchain that supports the 2024 edition. From the workspace root,
