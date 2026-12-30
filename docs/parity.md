@@ -183,7 +183,11 @@ All actions were tested through the UI on a kind cluster.
 ### Differences
 
 - On Linux and Windows, Ctrl+Shift+C and Ctrl+Shift+V copy and paste in a terminal. Freelens opens the catalog with Ctrl+Shift+C.
-- The terminal does not forward mouse events to programs or support input via an IME.
+- When a program in a terminal uses the mouse, such as `vim` or `htop`, it gets the clicks and the wheel. Hold Shift to select text.
+- ⌘+click (Ctrl+click on Linux and Windows) opens a web address in a terminal.
+- Shift with Page Up, Page Down, Home and End shows the history of a terminal.
+- On Linux and Windows, Ctrl+Shift+W closes the tab of a terminal, and Shift+Insert also pastes. On Linux the middle button pastes the last selection.
+- A terminal accepts text from an IME and from keys for accents. Accents and emoji were tested on macOS. Other input methods remain untested.
 - Shell sessions in Windows containers are unsupported.
 - Log selection covers whole lines.
 - A resumed Job shows “Running”. Freelens continues to show “Suspended”.
@@ -225,7 +229,7 @@ All actions were tested through the UI on a kind cluster.
 - [x] Zoom In
 - [x] Zoom Out
 
-Keyboard shortcuts match Freelens, except for copy and paste in a terminal. Selecting items directly from the native menu remains untested.
+Keyboard shortcuts match Freelens, except for the shortcuts of the terminal. Selecting items directly from the native menu remains untested.
 
 ## Application preferences
 
@@ -257,7 +261,7 @@ Keyboard shortcuts match Freelens, except for copy and paste in a terminal. Sele
 - [x] Zoom
 - [~] Certificate Trust. Untested with an untrusted certificate.
 - [~] HTTP Proxy. The terminal receives the environment variable. Downloads through a live proxy remain untested.
-- [~] Terminal copy & paste. Mouse interaction remains untested.
+- [~] Terminal copy & paste. The native clipboard remains untested with the mouse.
 - [x] Terminal Shell Path
 - [x] Terminal theme
 - [x] Kubeconfig syncs
