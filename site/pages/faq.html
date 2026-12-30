@@ -1,0 +1,33 @@
+<article>
+  <div class="label">FAQ</div>
+  <h1>Common questions</h1>
+  <details open>
+    <summary>Do I need kubectl and Helm?</summary>
+    <p>You can view resources, logs and metrics without either. Rens uses kubectl for operations such as pod shells, debugging and draining a node. Helm handles charts and releases. On Windows, install the tools you need separately and add them to your PATH.</p>
+  </details>
+  <details>
+    <summary>Do I need cluster-admin privileges?</summary>
+    <p>No. Rens checks your role and adjusts the resources and actions it displays. See <a href="../docs/">getting started</a> for help with restricted namespace access.</p>
+  </details>
+  <details>
+    <summary>Where does Rens find kubeconfigs?</summary>
+    <p>Rens looks in <code>~/.kube</code> and reads files listed in your login shell’s <code>KUBECONFIG</code>. You can also select files or import from <a href="../rens-vs-freelens/">Freelens</a> and <a href="../rens-vs-openlens/">OpenLens</a>.</p>
+  </details>
+  <details>
+    <summary>Can I use a separate profile?</summary>
+    <p>Set <code>RENS_STATE</code> to the full path of a separate <code>state.json</code> before launching Rens. Only one running instance can use a profile. See <a href="{{repo}}#settings">settings locations for each OS</a>.</p>
+  </details>
+  <details>
+    <summary>Does Rens update itself?</summary>
+    <p>Rens checks GitHub shortly after launch and every six hours. It opens the release page when you choose to update. You control installation. Turn off <strong>Updates</strong> in Preferences to stop automatic checks.</p>
+  </details>
+  <details>
+    <summary>Why does macOS block the app?</summary>
+    <p>Rens is self-signed and has not been notarized by Apple. Gatekeeper may block first launch after installation or an upgrade. See the <a href="../install/#macos">macOS packages and checksums</a>.</p>
+  </details>
+  <details>
+    <summary>Is Rens free to use?</summary>
+    <p>Yes. The project is open source under the <a href="{{repo}}/blob/develop/LICENSE">Apache License 2.0</a>. The <a href="{{repo}}/blob/develop/NOTICE">third-party notices</a> cover fonts and assets from Freelens.</p>
+  </details>
+  <p><a href="{{repo}}/issues">Report an issue on GitHub {{external}}</a></p>
+</article>

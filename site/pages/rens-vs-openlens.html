@@ -1,0 +1,12 @@
+<article>
+  <div class="label"><a href="../lens-alternative/">Compare clients</a></div>
+  <h1>Moving from OpenLens to Rens</h1>
+  <p>Rens can read your OpenLens clusters, hotbars and settings. The importer leaves the OpenLens files in place, so you can test both applications side by side.</p>
+  <h2>Choose what to bring over</h2>
+  <p>After <a href="../install/">installing Rens</a>, select <strong>OpenLens</strong> on the first launch. If you also select Freelens, Rens takes the settings from Freelens. For a clean workspace, choose your kubeconfig files directly instead.</p>
+  <h2>Check the imported contexts</h2>
+  <p>Open the catalog, select a cluster and compare the context and API server with OpenLens. Rens follows the original kubeconfigs. Keep those files available when moving or removing another client.</p>
+  <p>If a cluster is missing, open <strong>Import</strong> on the Welcome page and choose its kubeconfig. If the cluster appears but some resources are hidden, check <a href="../docs/">namespace permissions</a>.</p>
+  <h2>What happens to extensions?</h2>
+  <p>Rens does not load OpenLens extensions. Test the built-in log viewer, pod shell, port forwarding and Helm support before retiring your previous setup. See <a href="{{repo}}/blob/develop/docs/parity.md">supported features and known gaps</a>.</p>
+</article>

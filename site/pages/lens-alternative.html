@@ -1,0 +1,17 @@
+<article>
+  <div class="label">Compare clients</div>
+  <h1>An open-source alternative to Lens</h1>
+  <p>Rens is a native Kubernetes desktop client for people who work with kubeconfig files. It uses Rust and GPUI to draw the interface and talks directly to the Kubernetes API. The project is independent and licensed under Apache 2.0.</p>
+  <h2>What carries over?</h2>
+  <p>Start with the same kubeconfig you use in Lens. Pick a context and namespace, browse workloads, follow logs across replicas and inspect events. Rens supports port forwarding, pod shells, YAML editing and Helm upgrades and rollbacks.</p>
+  <h2>What to check before switching</h2>
+  <ul>
+    <li><strong>Extensions.</strong> Rens has no extension marketplace. Check your workflows against the <a href="{{repo}}/blob/develop/docs/parity.md">feature checklist</a> if you depend on plugins.</li>
+    <li><strong>Local tools.</strong> Browsing uses the Kubernetes API. For interactive shells you need kubectl, and for charts you need Helm.</li>
+    <li><strong>Platform.</strong> The published builds target Apple Silicon, Windows x64 and Linux x64. Most hands-on testing has been on macOS.</li>
+  </ul>
+  <p>Try a test cluster with a restricted role first. Check how your authentication plugin works and which resources are visible, then try the operations you use every day.</p>
+  <a class="button" href="../install/">{{download}} Download Rens</a>
+  <h2>Related guides</h2>
+  <p><a href="../rens-vs-freelens/">Compare with Freelens</a> · <a href="../rens-vs-openlens/">Import from OpenLens</a> · <a href="../benchmarks/">Performance measurements</a></p>
+</article>

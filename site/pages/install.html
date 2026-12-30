@@ -1,0 +1,26 @@
+<article>
+  <div class="label">Download · {{tag}}</div>
+  <h1>Install Rens</h1>
+  <p>Choose your system and architecture. All packages come from the <a href="{{release}}">same GitHub release</a>. See the <a href="#verify">checksum instructions</a> to verify a manual download.</p>
+  <p><a href="#macos">macOS</a> &nbsp;·&nbsp; <a href="#windows">Windows</a> &nbsp;·&nbsp; <a href="#linux">Linux</a></p>
+  <h2 id="macos">macOS on Apple Silicon</h2>
+  <p>Install with <a href="https://github.com/rvvg/homebrew-tap">Homebrew</a>. If you installed Rens manually, quit it and move the old app out of Applications before switching.</p>
+  <div class="command"><code>brew install --cask rvvg/tap/rens</code><button aria-label="Copy Homebrew command">{{copy}}</button></div>
+  <p>To update, quit Rens and run <code>brew update &amp;&amp; brew upgrade --cask rvvg/tap/rens</code>. Closing the app stops active terminals and port forwards.</p>
+  <p>For a manual install, open the disk image and drag Rens to Applications. Rens is self-signed. Apple has not notarized it, so Gatekeeper may block the first launch or an update.</p>
+  <a class="button" href="{{assets}}Rens-{{version}}-macos-arm64.dmg">{{download}} Download DMG</a>
+  <h2 id="windows">Windows x64</h2>
+  <p>Extract the ZIP and open <code>rens.exe</code>. The executable is unsigned. Install <code>kubectl</code> for pod shells and <code>helm</code> for chart operations. Add both to your <code>PATH</code>.</p>
+  <a class="button" href="{{assets}}Rens-{{version}}-windows-x64.zip">{{download}} Download ZIP</a>
+  <h2 id="linux">Linux x64</h2>
+  <p>The Linux release targets Ubuntu 24.04 with Wayland or X11. Extract the archive, open its directory in a terminal and run <code>./rens</code>. For an application menu entry, follow the <a href="{{repo}}#download">desktop launcher instructions</a>.</p>
+  <a class="button" href="{{assets}}Rens-{{version}}-linux-x64.tar.gz">{{download}} Download tar.gz</a>
+  <h2 id="verify">Verify the download</h2>
+  <p>Download <a href="{{assets}}SHA256SUMS">SHA256SUMS</a> and compare the hash beside your package with the output of the corresponding command. If the values differ, discard the download.</p>
+  <ul>
+    <li>macOS · <code>shasum -a 256 Rens-{{version}}-macos-arm64.dmg</code></li>
+    <li>Windows PowerShell · <code>Get-FileHash Rens-{{version}}-windows-x64.zip -Algorithm SHA256</code></li>
+    <li>Linux · <code>sha256sum Rens-{{version}}-linux-x64.tar.gz</code></li>
+  </ul>
+  <p><a href="../docs/">Next, connect a cluster {{arrow}}</a></p>
+</article>

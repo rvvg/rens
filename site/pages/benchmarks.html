@@ -1,0 +1,19 @@
+<article>
+  <div class="label">Benchmarks</div>
+  <h1>Memory use in Rens</h1>
+  <p>These are development measurements on an Apple M1 Max with 32 GB of memory. They describe specific workloads in a release build with the UI driver enabled. Your cluster size, active views and log volume will affect the results.</p>
+  <table>
+    <thead><tr><th>Workload</th><th>Memory footprint</th></tr></thead>
+    <tbody>
+      <tr><td>Pod list with 13 pods, 35 seconds after launch</td><td>78 MB</td></tr>
+      <tr><td>Cluster overview, sampled over 10 minutes</td><td>80–81 MB</td></tr>
+      <tr><td>100,000 lines in the log tab, receiving 5,000 lines per second</td><td>77 MB</td></tr>
+      <tr><td>Peak while searching every line in that tab</td><td>132 MB</td></tr>
+      <tr><td>Three seconds after the search</td><td>104 MB</td></tr>
+    </tbody>
+  </table>
+  <p>These figures come from the M1–M3 tests in the <a href="{{repo}}/blob/bd59c46/docs/benchmark.md">measurement notes</a>. They are historical samples, not guarantees for the latest release.</p>
+  <h2>How to compare desktop clients</h2>
+  <p>The original Freelens session had different clusters open, so a ratio between those measurements would be misleading. For a direct comparison, use the same machine, kubeconfig, namespace, resource counts and visible tab. Give both clients the same warm-up time and include every app process.</p>
+  <p><a href="../rens-vs-freelens/">Compare Rens and Freelens features {{arrow}}</a></p>
+</article>
