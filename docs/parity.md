@@ -45,7 +45,7 @@ This checklist is based on the Freelens source at tag `v2.2.0`.
 - [x] Ingresses (`network_ingresses`): Name, Namespace, Class, LoadBalancers, Rules, Age
 - [x] Network Policies (`network_policies`): Name, Namespace, Policy Types, Age
 - [x] Services (`network_services`): Name, Namespace, Type, Cluster IP, External IP, Ports, Age, Status
-- [x] Nodes (`nodes`): Name, CPU, Memory, Disk, Pods, Instance Type, Node Group, Capacity, Roles, Taints, Version, Kernel Version, Internal IP, Age, Schedulable, Conditions.
+- [x] Nodes (`nodes`): Name, CPU, Memory, Disk, Pods, Instance Type, Node Group, Capacity, Roles, Taints, Version, Kernel Version, Internal IP, Age, Schedulable, Conditions. Rens also lists the taints in the tip of their number.
 - [~] Pod Security Policies (`access_pod_security_policies`): Name, Privileged, Volumes, Age. Recent Kubernetes versions no longer support this resource kind.
 - [x] Storage Classes (`storage_classes`): Name, Provisioner, Reclaim Policy, Default, Age
 - [x] Volume Attachments (`storage_volume_attachments`): Name, Attacher, Node, Persistent Volume, Attached, Age

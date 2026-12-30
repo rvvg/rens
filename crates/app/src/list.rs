@@ -650,8 +650,22 @@ pub fn render_cell<V: EventEmitter<ListEvent>>(ix: usize, cell: &Cell, now: i64,
             .children(tags.iter().map(|(text, t)| div().text_color(tone(*t, cx)).child(SharedString::from(text.clone()))))
             .into_any_element(),
         Cell::Issue(issue) => render_issue(issue, now, cx),
+        Cell::Count(items) => render_count(ix, items),
         Cell::Bricks(bricks) => div().flex().gap(px(7.)).children(bricks.iter().map(|b| brick(b, cx))).into_any_element(),
     }
+}
+
+/// The number of the items. Its tip has one item in a line.
+fn render_count(ix: usize, items: &[Arc<str>]) -> AnyElement {
+    let tip = SharedString::from(items.join("\n"));
+    div()
+        .id(("count", ix))
+        // The tip comes over the whole cell, because one digit is hard to hit.
+        .w_full()
+        .child(SharedString::from(items.len().to_string()))
+        .when(!tip.is_empty(), |el| el.tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).max_w(px(500.)).build(window, cx)))
+        .test_support()
+        .into_any_element()
 }
 
 /// A warning icon. Its tip says what is wrong.
