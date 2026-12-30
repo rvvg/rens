@@ -109,12 +109,14 @@ After that, Rens opens the page, the cluster and the window where you stopped.
 
 No. Rens checks your Kubernetes role and adapts the interface to your permissions.
 
-- Namespaces, kinds and custom resources that you may not list are hidden. So are actions that your role refuses.
+- The sidebar has all kinds and custom resources of the cluster. If you may not list one, its page says **Access Denied**.
+  Open **Details** there to see the error of the cluster.
+- Namespaces that you may not use are hidden. So are actions that your role refuses.
 - The namespace filter of each page has only the namespaces where you may list that kind. If you may list services in the
   whole cluster and pods in three namespaces, the page of the services has all namespaces and the page of the pods has three.
 - The overviews and the page of the namespaces show all namespaces if you may list pods or deployments in the whole cluster.
   If not, they show the namespaces where your role allows more than in the whole cluster.
-- The Helm releases show only when you may list secrets, because Helm keeps them there. If your login shell sets
+- The Helm releases need the right to list secrets, because Helm keeps them there. If your login shell sets
   `HELM_DRIVER=configmap`, the right to list config maps is enough.
 - Custom resources also show when you may not read their definitions. Then the list has only the usual columns.
 - Without the right to watch, Rens reads a list again every 10 seconds. The list says so.
@@ -128,7 +130,8 @@ If there are no charts, their place shows the reason.
 Some clusters, mostly managed ones, cannot tell all rights at once. Then Rens asks one question for each kind
 and namespace. After 3 seconds you can work, and the questions go on in the background. The page on the screen comes first.
 Until there is an answer, the namespace is hidden, and the filter shows how many namespaces are checked.
-A namespace shows if the cluster cannot answer. Rens checks the role again every 15 minutes.
+A namespace shows if the cluster cannot answer. Rens keeps the answers and the errors for 15 minutes, and then it checks the role again.
+To check it at once, reload a page that says **Access Denied**. A new connection to the cluster also starts with a new check.
 
 ## Download
 

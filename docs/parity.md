@@ -311,7 +311,7 @@ Keyboard shortcuts match Freelens, except for the shortcuts of the terminal. Sel
 - [x] Unsaved text. Rens asks before a tab, a panel or a disconnect discards it. Rens does not ask when you quit the app or close the window.
 - [x] Terminal history has 10,000 lines. Freelens has 50,000.
 - [x] Namespace filter
-- [x] A role with few rights. Rens hides the namespaces, the kinds and the actions that the role does not allow. A list without the right to watch is read again every 10 seconds, and an object that only `get` allows every 5 seconds. Tests used a kind cluster with RBAC. Clusters with a webhook authorizer were only simulated.
+- [x] A role with few rights. Rens hides the namespaces and the actions that the role does not allow. The page of such a kind says Access Denied and has the error of the cluster. A list without the right to watch is read again every 10 seconds, and an object that only `get` allows every 5 seconds. Tests used a kind cluster with RBAC. Clusters with a webhook authorizer were only simulated.
 - [x] Rens refreshes permissions and discovers new CRDs every 15 minutes. Freelens displays new CRDs immediately.
 - [x] Back and forward navigation
 - [~] Notifications

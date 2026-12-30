@@ -16,6 +16,7 @@ mod chart;
 mod charts;
 mod cluster;
 mod commands;
+mod denied;
 mod dock;
 mod drawer;
 mod edit;

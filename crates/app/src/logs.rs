@@ -314,7 +314,7 @@ impl LogView {
                     }
                     watch::Update::Change(rows, deleted) => (rows, deleted),
                     watch::Update::Complete | watch::Update::Polled => continue,
-                    watch::Update::Failed(_, error) => {
+                    watch::Update::Failed(_, error, _) => {
                         _ = this.update(cx, |this, cx| {
                             this.errors.insert(String::new(), error.into());
                             cx.notify();

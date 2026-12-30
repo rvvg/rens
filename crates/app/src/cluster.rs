@@ -43,6 +43,7 @@ use rens_core::watch::{Items, Kept, Query, Update};
 use crate::act;
 use crate::charts::{self, ChartDrawer};
 use crate::commands::{Command, OpenPalette, short_name};
+use crate::denied::Denied;
 use crate::dock::{Dock, Link, ShowRelease};
 use crate::drawer::Drawer;
 use crate::forwards;
@@ -56,7 +57,7 @@ use crate::theme::pal;
 use link::Health;
 pub use namespaces::NamespaceFilter;
 use namespaces::NamespacesChanged;
-use sidebar::{Child, DragName, GROUPS, has_workloads, own_pages};
+use sidebar::{Child, DragName, GROUPS, Gate, gate, own_pages};
 use crate::ui::{self, px};
 
 const SIDEBAR_WIDTH: f32 = 200.;
@@ -121,6 +122,11 @@ pub struct ClusterPane {
     place: Vec<Place>,
     /// The page cannot open before Rens knows more about the role of the user.
     waits: bool,
+    /// Shown in place of a page that the role of the user does not allow.
+    denied: Option<Entity<Denied>>,
+    /// The errors of such pages, by the kind and the namespace that Rens asked for. They live as long as what Rens knows about the role.
+    refusals: HashMap<(String, Option<String>), SharedString>,
+    _refusal: Task<()>,
     /// The table and the namespaces of `list`, when its rows are worth to keep.
     keeps: Option<(String, Vec<String>)>,
     kept: Kept,
@@ -204,6 +210,9 @@ impl ClusterPane {
             open: None,
             place: Vec::new(),
             waits: false,
+            denied: None,
+            refusals: HashMap::new(),
+            _refusal: Task::ready(()),
             keeps: None,
             kept: Kept::default(),
             customs: HashMap::new(),
@@ -251,6 +260,10 @@ impl ClusterPane {
         let Status::Ready(cluster) = &self.status else { return self.connect(window, cx) };
         // The user does not trust the rows on the screen, so their watchers must not go on.
         cluster.watches.forget();
+        // Perhaps the user has a new role.
+        if self.denied.is_some() || self.list.as_ref().is_some_and(|list| list.read(cx).denied().is_some()) {
+            return self.refresh(true, window, cx);
+        }
         self.reopen(window, cx);
     }
 
@@ -343,21 +356,37 @@ impl ClusterPane {
         let Status::Ready(cluster) = &self.status else { return };
         let cluster = cluster.clone();
         let (group, name) = page.split_once('/').unwrap_or(("", &page));
-        if page == favorites::PAGE {
+        let first = cluster.kinds.iter().map(|k| &k.api).chain(cluster.custom.iter().map(|c| &c.api)).next().map(|api| key(&api.group, &api.kind));
+        let gate = gate(&cluster, &page);
+        // Nobody chose this page. A user who may not see the nodes starts with another one.
+        let is_start = page == CLUSTER && store(cx).read(cx).view(&self.entry.id).last_page.is_empty();
+        if is_start && !matches!(gate, Gate::Open | Gate::Wait) {
+            match (sidebar::gate(&cluster, WORKLOADS), &first) {
+                (Gate::Open, _) => return self.open_page(WORKLOADS.into(), window, cx),
+                (_, Some(first)) if cluster.checking().is_none() => return self.open_page(first.clone(), window, cx),
+                _ => {}
+            }
+        }
+        if let Gate::Refused(api) = &gate {
+            self.close_list(cx);
+            self.waits = is_start && cluster.checking().is_some();
+            self.denied = (!self.waits).then(|| self.refusal(&cluster, api, cx));
+        } else if gate == Gate::Wait && page != FORWARDS {
+            // The role can still turn out to allow it.
+            self.close_list(cx);
+            self.waits = true;
+        } else if page == favorites::PAGE {
             self.close_list(cx);
         } else if page == FORWARDS {
             self.open_forwards(window, cx);
-        } else if page == RELEASES && cluster.can_list_helm_releases() {
+        } else if page == RELEASES && gate == Gate::Open {
             self.open_releases(&cluster, window, cx);
         } else if page == CHARTS {
             self.open_charts(window, cx);
-        } else if page == WORKLOADS && has_workloads(&cluster) {
+        } else if page == WORKLOADS && gate == Gate::Open {
             self.open_workloads(cluster, window, cx);
-        } else if page == CLUSTER && cluster.kind("", "Node").is_some() {
+        } else if page == CLUSTER && gate == Gate::Open {
             self.open_cluster(cluster, window, cx);
-        } else if page == CLUSTER && has_workloads(&cluster) {
-            // A user who may not see the nodes starts with the workloads.
-            return self.open_page(WORKLOADS.into(), window, cx);
         } else if let Some(kind) = cluster.kind(group, name).cloned() {
             self.open_kind(&cluster, kind, window, cx);
         } else if let Some(kind) = self.customs.get(&page).cloned() {
@@ -383,13 +412,11 @@ impl ClusterPane {
                     }
                 });
             });
-        } else if cluster.checking().is_some() && ([CLUSTER, WORKLOADS, RELEASES].contains(&&*page) || cluster.served(group, name).is_some()) {
-            // The role can still turn out to allow it.
-            self.close_list(cx);
-            self.waits = true;
-        } else if let Some(first) = cluster.kinds.iter().map(|k| &k.api).chain(cluster.custom.iter().map(|c| &c.api)).next() {
-            // The saved page is of a kind that this cluster does not have now, or that the role does not allow.
-            return self.open_page(key(&first.group, &first.kind), window, cx);
+        } else if let Some(first) = first {
+            // The saved page is of a kind that this cluster does not have now.
+            return self.open_page(first, window, cx);
+        } else if page != CLUSTER {
+            return self.open_page(CLUSTER.into(), window, cx);
         } else {
             self.close_list(cx);
         }
@@ -500,8 +527,35 @@ impl ClusterPane {
             .children(checked)
     }
 
+    /// Why the user may not list the kind, with the error of the cluster. Rens asks for this error once until it checks the role again.
+    fn refusal(&mut self, cluster: &Arc<Cluster>, api: &ApiResource, cx: &mut Context<Self>) -> Entity<Denied> {
+        let namespace = self.selected(cluster, cx).into_iter().next();
+        let place = (key(&api.group, &api.kind), namespace.clone());
+        let known = self.refusals.get(&place).cloned();
+        let is_known = known.is_some();
+        let denied = cx.new(|_| Denied::new(known));
+        if !is_known {
+            let (cluster, api, view) = (cluster.clone(), api.clone(), denied.downgrade());
+            let work = ask(async move { cluster.refusal(&api, namespace.as_deref()).await });
+            self._refusal = cx.spawn(async move |this, cx| {
+                let answer = work.await;
+                let text = SharedString::from(answer.as_ref().map_or_else(ToString::to_string, Clone::clone));
+                // The page can be closed before the answer comes.
+                _ = this.update(cx, |this, _| answer.is_ok().then(|| this.refusals.insert(place, text.clone())));
+                _ = view.update(cx, |view, cx| view.set_details(text, cx));
+            });
+        }
+        denied
+    }
+
+    fn render_denied(&self, cluster: &Cluster, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let has_nothing = cluster.kinds.is_empty() && cluster.custom.is_empty() && cluster.checking().is_none();
+        let help = has_nothing.then(|| Self::render_help(cluster, cx));
+        div().id("denied").size_full().overflow_y_scroll().flex().flex_col().justify_center().children(self.denied.clone()).children(help)
+    }
+
     /// The role of the user allows no list, or Rens does not know where.
-    fn render_nothing(&self, cluster: &Cluster, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn render_help(cluster: &Cluster, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let p = pal(cx);
         let names = cluster.namespaces.join(", ");
         let text = if names.is_empty() {
@@ -510,15 +564,12 @@ impl ClusterPane {
             format!("Your role does not allow you to list objects in these namespaces: {names}. You can change them in Accessible Namespaces in the settings.")
         };
         div()
-            .size_full()
             .flex()
             .flex_col()
             .items_center()
-            .justify_center()
             .gap(px(16.))
-            .p(px(24.))
-            .child(ui::material("lock", 70.))
-            .child(div().text_size(px(16.)).text_color(p.text_color_accent).child("You have no access here yet"))
+            .px(px(24.))
+            .pb(px(24.))
             .child(div().max_w(px(560.)).text_center().text_color(p.text_color_secondary).child(text))
             .child(Button::new("access-settings").primary().label("Open Settings").on_click(cx.listener(|_, _, _, cx| cx.emit(OpenSettings::Namespaces))))
     }
@@ -605,7 +656,7 @@ impl Render for ClusterPane {
                                     (None, Some(Overview::Cluster(page))) => div().flex_1().min_h_0().child(page.clone()).into_any_element(),
                                     (None, Some(Overview::Workloads(page))) => div().flex_1().min_h_0().child(page.clone()).into_any_element(),
                                     (None, None) if self.waits => Self::render_wait(&cluster, cx).into_any_element(),
-                                    (None, None) if cluster.kinds.is_empty() && cluster.custom.is_empty() => self.render_nothing(&cluster, cx).into_any_element(),
+                                    (None, None) if self.denied.is_some() => self.render_denied(&cluster, cx).into_any_element(),
                                     (None, None) => div().flex_1().p(px(16.)).children(self.log.last().cloned()).into_any_element(),
                                 }))
                             })

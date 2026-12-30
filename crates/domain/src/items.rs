@@ -30,8 +30,8 @@ pub enum Update<T = Row> {
     Complete,
     /// The user may not watch, so the list is read again and again.
     Polled,
-    /// The list of one namespace, or of the whole cluster. The watcher tries again by itself.
-    Failed(Option<Arc<str>>, String),
+    /// The list of one namespace, or of the whole cluster. The watcher tries again by itself. `true` when the role of the user does not allow it.
+    Failed(Option<Arc<str>>, String, bool),
 }
 
 // `derive` would ask for `T: Clone`.
@@ -42,7 +42,7 @@ impl<T> Clone for Update<T> {
             Self::Change(rows, deleted) => Self::Change(rows.clone(), deleted.clone()),
             Self::Complete => Self::Complete,
             Self::Polled => Self::Polled,
-            Self::Failed(scope, text) => Self::Failed(scope.clone(), text.clone()),
+            Self::Failed(scope, text, is_forbidden) => Self::Failed(scope.clone(), text.clone(), *is_forbidden),
         }
     }
 }
@@ -59,12 +59,12 @@ impl<T> Update<T> {
 
 /// The namespaces whose list cannot be read now. An answer of one does not hide the error of another.
 #[derive(Default)]
-pub struct Errors(BTreeMap<Option<Arc<str>>, String>);
+pub struct Errors(BTreeMap<Option<Arc<str>>, (String, bool)>);
 
 impl Errors {
     pub fn see<T: Item>(&mut self, update: &Update<T>) {
         match update {
-            Update::Failed(scope, text) => _ = self.0.insert(scope.clone(), text.clone()),
+            Update::Failed(scope, text, is_forbidden) => _ = self.0.insert(scope.clone(), (text.clone(), *is_forbidden)),
             Update::Reset(None, _) => self.0.clear(),
             Update::Reset(scope, _) => _ = self.0.remove(scope),
             Update::Change(rows, deleted) if !self.0.is_empty() => {
@@ -79,8 +79,13 @@ impl Errors {
     }
 
     pub fn text(&self) -> Option<String> {
-        let first = self.0.values().next()?;
+        let (first, _) = self.0.values().next()?;
         Some(if self.0.len() == 1 { first.clone() } else { format!("{first} (and {} more namespaces)", self.0.len() - 1) })
+    }
+
+    /// The role of the user is the reason of all of them.
+    pub fn is_forbidden(&self) -> bool {
+        !self.0.is_empty() && self.0.values().all(|(_, is_forbidden)| *is_forbidden)
     }
 }
 
@@ -124,7 +129,7 @@ impl<T: Item> Items<T> {
                 self.polled = true;
                 return Ok(());
             }
-            Update::Failed(_, text) => return Err(text),
+            Update::Failed(_, text, _) => return Err(text),
         };
         for uid in deleted {
             self.rows.remove(&uid);
@@ -149,7 +154,7 @@ impl<T: Item> Items<T> {
         }
         out.extend(self.complete.then_some(Update::Complete));
         out.extend(self.polled.then_some(Update::Polled));
-        out.extend(self.errors.0.iter().map(|(scope, text)| Update::Failed(scope.clone(), text.clone())));
+        out.extend(self.errors.0.iter().map(|(scope, (text, is_forbidden))| Update::Failed(scope.clone(), text.clone(), *is_forbidden)));
         out
     }
 
@@ -275,16 +280,16 @@ mod tests {
     #[test]
     fn an_error_belongs_to_its_namespace() {
         let mut items = Items::default();
-        let bad = |scope: Option<&str>| Update::<Row>::Failed(scope.map(Into::into), format!("no {scope:?}"));
+        let bad = |scope: Option<&str>| Update::<Row>::Failed(scope.map(Into::into), format!("no {scope:?}"), scope != Some("b"));
         assert!(items.apply(bad(Some("a"))).is_err() && items.apply(bad(Some("b"))).is_err());
         items.apply(Update::Reset(Some("c".into()), rows(1, "c"))).unwrap();
         items.apply(Update::Change(rows(1, "c"), Vec::new())).unwrap();
-        assert!(items.error().unwrap().ends_with("(and 1 more namespaces)"));
+        assert!(items.error().unwrap().ends_with("(and 1 more namespaces)") && !items.errors.is_forbidden());
         items.apply(Update::Reset(Some("a".into()), Vec::new())).unwrap();
         assert_eq!(items.error().unwrap(), "no Some(\"b\")");
         items.apply(Update::Change(rows(1, "b"), Vec::new())).unwrap();
         assert_eq!(items.error(), None);
-        assert!(items.apply(bad(None)).is_err());
+        assert!(!items.errors.is_forbidden() && items.apply(bad(None)).is_err() && items.errors.is_forbidden());
         items.apply(Update::Reset(None, Vec::new())).unwrap();
         assert_eq!((items.error(), items.len()), (None, 0));
     }
@@ -303,11 +308,11 @@ mod tests {
             Update::Reset(Some("a".into()), rows(2, "a")),
             Update::Reset(Some("d".into()), rows(3, "d")),
             Update::Reset(Some("e".into()), Vec::new()),
-            Update::Failed(Some("c".into()), "no".into()),
+            Update::Failed(Some("c".into()), "no".into(), false),
             Update::Complete,
             Update::Reset(None, rows(3, "a")),
             Update::Change(rows(1, "b"), vec!["a1".into()]),
-            Update::Failed(None, "gone".into()),
+            Update::Failed(None, "gone".into(), false),
         ];
         for update in updates {
             _ = items.apply(update);
