@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use gpui_kit::component::{Disableable as _, button::{Button, ButtonVariants}};
+use gpui_kit::component::{Disableable as _, WindowExt as _, button::{Button, ButtonVariants}, dialog::DialogButtonProps};
 use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -24,16 +24,18 @@ struct Found {
     app: Option<State>,
     /// The parts that Rens could not read.
     notes: Vec<String>,
+    /// The kubeconfigs in folders that macOS protects. Rens reads them only after the user chose them.
+    guarded: Vec<PathBuf>,
 }
 
 /// Reads the files and changes nothing.
 fn look(own: &Path, env: Option<&Env>) -> Vec<Found> {
     let count = |state: &State, env| scan(&sources(state, own, env), &[]).0.len();
     // It is here also without a cluster, because the user can get a kubeconfig later.
-    let kubeconfig = Found { title: KUBECONFIG, clusters: count(&State::default(), env), app: None, notes: Vec::new() };
+    let kubeconfig = Found { title: KUBECONFIG, clusters: count(&State::default(), env), app: None, notes: Vec::new(), guarded: Vec::new() };
     let apps = APPS.into_iter().filter_map(|title| {
-        let (state, notes) = State::of_app(&app_folder(title))?;
-        Some(Found { title, clusters: count(&state, None), app: Some(state), notes })
+        let (state, notes, guarded) = State::of_app(&app_folder(title))?;
+        Some(Found { title, clusters: count(&state, None), app: Some(state), notes, guarded })
     });
     [kubeconfig].into_iter().chain(apps).collect()
 }
@@ -74,11 +76,19 @@ impl ImportPage {
         cx.notify();
     }
 
-    fn import(&mut self, cx: &mut Context<Self>) {
+    fn import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let chosen: Vec<_> = std::mem::take(&mut self.found).into_iter().filter(|f| !self.unwanted.contains(&f.title)).collect();
         let kubeconfig = chosen.iter().any(|f| f.title == KUBECONFIG);
         let notes: Vec<_> = chosen.iter().flat_map(|f| f.notes.iter().map(|note| format!("{}: {note}", f.title))).collect();
+        let mut guarded: Vec<_> = chosen.iter().flat_map(|f| f.guarded.clone()).collect();
         self.finish(kubeconfig, chosen.into_iter().filter_map(|f| f.app).collect(), cx);
+        let followed = store(cx).read(cx).state.preferences.paths();
+        guarded.retain(|path| !followed.contains(path));
+        guarded.sort();
+        guarded.dedup();
+        if !guarded.is_empty() {
+            guarded_dialog(&guarded, window, cx);
+        }
         if !notes.is_empty() {
             store(cx).update(cx, |_, cx| cx.emit(Notice(format!("Rens could not import all. {}", notes.join(". ")), true)));
         }
@@ -88,6 +98,38 @@ impl ImportPage {
         store(cx).update(cx, |store, cx| store.import(kubeconfig, apps, cx));
         cx.emit(Done);
     }
+}
+
+/// Says how to add the kubeconfigs that Rens may not read by itself.
+fn guarded_dialog(paths: &[PathBuf], window: &mut Window, cx: &mut App) {
+    let title = if paths.len() == 1 { "Add 1 more kubeconfig".to_owned() } else { format!("Add {} more kubeconfigs", paths.len()) };
+    let paths: Vec<_> = paths.iter().map(|path| SharedString::from(path.display().to_string())).collect();
+    window.open_alert_dialog(cx, move |dialog, _, cx| {
+        let p = pal(cx);
+        let files = div().id("guarded-files").max_h(px(200.)).overflow_y_scroll().p(px(12.)).rounded(px(3.)).bg(p.main_background).text_color(p.text_color_accent);
+        dialog
+            .centered()
+            .width(px(640.))
+            .title(div().text_size(px(22.)).child(title.clone()))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(12.))
+                    .text_size(px(16.))
+                    .child("macOS protects the folders Desktop, Documents and Downloads. Rens reads a kubeconfig there only after you choose it.")
+                    .child("1. Click Choose Files or Folders.")
+                    .child("2. Select these kubeconfigs:")
+                    .child(files.children(paths.iter().map(|path| div().child(path.clone()))))
+                    .child("3. Click Sync. The clusters then appear in the catalog.")
+                    .child(div().text_size(px(14.)).text_color(p.text_color_secondary).child("For another folder, or to do this later: Preferences > Kubernetes > Sync Files and Folders.")),
+            )
+            .button_props(DialogButtonProps::default().ok_text("Choose Files or Folders").cancel_text("Later").show_cancel(true))
+            .on_ok(|_, window, cx| {
+                crate::shell::sync_files(window, cx);
+                true
+            })
+    });
 }
 
 /// `settings` is the app whose settings Rens takes, if it takes any.
@@ -103,7 +145,12 @@ fn text_of(found: &Found, settings: Option<&str>) -> String {
         None => "Your settings of Rens stay.".to_owned(),
     };
     let more = if title == "Freelens" { ", the hotbars and the favorites" } else { " and the hotbars" };
-    format!("{clusters}{more}. {settings} Rens follows the same kubeconfigs as {title}.")
+    let guarded = match found.guarded.len() {
+        0 => String::new(),
+        1 => " After the import, Rens shows how to add 1 more kubeconfig.".to_owned(),
+        n => format!(" After the import, Rens shows how to add {n} more kubeconfigs."),
+    };
+    format!("{clusters}{more}. {settings} Rens follows the same kubeconfigs as {title}.{guarded}")
 }
 
 impl Render for ImportPage {
@@ -133,8 +180,6 @@ impl Render for ImportPage {
                     .gap(px(4.))
                     .child(ui::check(title, title, on, cx).on_click(toggle).test_support())
                     .child(div().pl(px(22.)).text_size(px(12.)).text_color(p.text_color_secondary).child(text_of(found, settings)))
-                    // Here the user can still choose the files that Rens does not read.
-                    .children(found.notes.iter().map(|note| div().pl(px(22.)).text_size(px(12.)).text_color(p.text_color_secondary).child(note.clone())))
             })
             .collect();
         let can_import = self.found.iter().any(|f| wanted(&f));
@@ -152,7 +197,7 @@ impl Render for ImportPage {
                     div()
                         .flex()
                         .gap(px(8.))
-                        .child(Button::new("import-chosen").primary().disabled(!can_import).label("Import").on_click(cx.listener(|this, _, _, cx| this.import(cx))))
+                        .child(Button::new("import-chosen").primary().disabled(!can_import).label("Import").on_click(cx.listener(|this, _, window, cx| this.import(window, cx))))
                         .when(self.is_first, |el| el.child(Button::new("start-empty").outline().label(empty).on_click(cx.listener(|this, _, _, cx| this.finish(false, Vec::new(), cx)))))
                         .child(sync),
                 ),
@@ -162,7 +207,37 @@ impl Render for ImportPage {
 
 #[cfg(test)]
 mod tests {
-    use super::{KUBECONFIG, look};
+    use gpui_kit::test::TestWindowExt as _;
+    use gpui_kit::{AppContext as _, TestAppContext};
+    use gpui_kit::component::WindowExt as _;
+    use rens_core::state::State;
+
+    use super::{Found, ImportPage, KUBECONFIG, look};
+
+    #[gpui_kit::test]
+    fn the_import_says_how_to_add_the_guarded_files(cx: &mut TestAppContext) {
+        let profile = tempfile::tempdir().unwrap();
+        let (page, window) = crate::store::test_window(profile.path(), cx, |_, cx| ImportPage::new(cx));
+        cx.run_until_parked();
+        let mut import = |followed: &[std::path::PathBuf]| {
+            cx.update_window(window.into(), |_, window, cx| {
+                crate::store::store(cx).update(cx, |store, _| store.state.preferences.sync(followed));
+                page.update(cx, |page, cx| {
+                    page.unwanted.clear();
+                    let guarded = vec!["/guarded/a".into(), "/guarded/b".into()];
+                    page.show(vec![Found { title: "Freelens", clusters: 0, app: Some(State::default()), notes: Vec::new(), guarded }], false, cx);
+                });
+                window.render_frame(cx);
+                window.click("import-chosen", cx);
+                let is_open = window.has_active_dialog(cx);
+                window.close_all_dialogs(cx);
+                is_open
+            }).unwrap()
+        };
+        assert!(import(&["/guarded/a".into()]));
+        // The user chose all of them on the page before the import.
+        assert!(!import(&["/guarded/b".into()]));
+    }
 
     #[test]
     fn the_usual_kubeconfigs_are_always_offered() {
