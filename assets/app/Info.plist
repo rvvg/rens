@@ -12,6 +12,9 @@
 	<key>CFBundleVersion</key><string>VERSION</string>
 	<key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
 	<key>LSMinimumSystemVersion</key><string>11.0</string>
+	<key>NSDesktopFolderUsageDescription</key><string>Rens reads the kubeconfigs in this folder that you added or imported. Your shell and the programs that Rens starts can also use files here.</string>
+	<key>NSDocumentsFolderUsageDescription</key><string>Rens reads the kubeconfigs in this folder that you added or imported. Your shell and the programs that Rens starts can also use files here.</string>
+	<key>NSDownloadsFolderUsageDescription</key><string>Rens reads the kubeconfigs in this folder that you added or imported. Your shell and the programs that Rens starts can also use files here.</string>
 	<key>NSHighResolutionCapable</key><true/>
 	<key>NSSupportsAutomaticGraphicsSwitching</key><true/>
 </dict>
