@@ -689,7 +689,7 @@ impl Shell {
         let Page::Cluster(id) = &self.page else { return bar };
         let Some(pane) = self.clusters.get(id).cloned() else { return bar };
         let cluster = pane.read(cx);
-        let Some(trouble) = cluster.trouble() else { return bar };
+        let Some(trouble) = cluster.trouble().filter(|_| !cluster.shows_trouble(cx)) else { return bar };
         let since = format::local_time(trouble.since);
         let since = since.get(11..19).unwrap_or(&since);
         let next = cluster.next_try().map_or_else(|| "Connecting ...".to_owned(), |seconds| format!("Next try in {seconds} s."));

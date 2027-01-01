@@ -105,7 +105,7 @@ enum Overview {
 
 enum Status {
     Connecting,
-    Failed(SharedString),
+    Failed { is_login: bool, error: SharedString },
     Ready(Arc<Cluster>),
 }
 
@@ -258,6 +258,9 @@ impl ClusterPane {
     /// Loads the page again, or connects again after a failure.
     pub fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Status::Ready(cluster) = &self.status else { return self.connect(window, cx) };
+        if self.trouble().is_some_and(|t| t.hides_page) {
+            return self.try_link(false, window, cx);
+        }
         // The user does not trust the rows on the screen, so their watchers must not go on.
         cluster.watches.forget();
         // Perhaps the user has a new role.
@@ -574,25 +577,49 @@ impl ClusterPane {
             .child(Button::new("access-settings").primary().label("Open Settings").on_click(cx.listener(|_, _, _, cx| cx.emit(OpenSettings::Namespaces))))
     }
 
-    fn render_status(&self, error: Option<&SharedString>, cx: &mut Context<Self>) -> impl IntoElement {
+    /// Stands in place of the cluster before the first connection, and when the connection does not come back.
+    fn render_status(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let p = pal(cx);
-        div()
-            .size_full()
+        let is_open = self.is_ready();
+        let failure = match &self.status {
+            Status::Connecting => None,
+            Status::Failed { is_login, error } => Some((*is_login, "Cannot Connect", error.clone())),
+            Status::Ready(_) => self.trouble().map(|t| (t.is_login, "No Connection", t.error.clone())),
+        };
+        let is_login = failure.as_ref().is_some_and(|(is_login, ..)| *is_login);
+        // Rens does not repeat the first connection by itself.
+        let (next, can_try) = match self.next_try() {
+            _ if !is_open => (None, failure.is_some()),
+            Some(seconds) => (Some(format!("Next try in {seconds} s.")), true),
+            None => (Some("Connecting ...".to_owned()), false),
+        };
+        let help = is_login.then(|| format!("If your token or certificate has expired, log in again, for example in a terminal. {}", if is_open { "Rens then connects by itself." } else { "Then click Reconnect." }));
+        let content = div()
+            .w_full()
+            .my_auto()
             .flex()
+            .flex_none()
             .flex_col()
             .items_center()
-            .justify_center()
             .gap(px(16.))
-            .child(match error {
+            .p(px(24.))
+            .text_color(p.text_color_secondary)
+            .child(match &failure {
                 Some(_) => div().text_color(p.color_error).child(ui::material("cloud_off", 70.)).into_any_element(),
                 None => ui::spinner(cx).into_any_element(),
             })
             .child(div().text_size(px(16.)).text_color(p.text_color_accent).child(SharedString::from(self.entry.context.clone())))
-            .child(div().flex().flex_col().items_center().text_color(p.text_color_secondary).children(self.log.iter().cloned()))
-            .children(error.map(|e| div().max_w(px(700.)).text_color(p.color_error).child(e.clone())))
-            .when(error.is_some(), |el| {
-                el.child(Button::new("reconnect").primary().label("Reconnect").on_click(cx.listener(|this, _, window, cx| this.connect(window, cx))))
-            })
+            // An open cluster has the text of its page here.
+            .when(!is_open, |el| el.child(div().flex().flex_col().items_center().children(self.log.iter().cloned())))
+            .children(failure.map(|(is_login, title, error)| {
+                div().flex().flex_col().items_center().gap(px(8.)).max_w(px(700.))
+                    .child(div().text_size(px(20.)).text_color(p.text_color_accent).child(if is_login { "Login Failed" } else { title }))
+                    .child(ui::selectable("connection-error", error).max_h(px(240.)).overflow_y_scroll().text_color(p.color_error).test_support())
+            }))
+            .children(help.map(|help| div().max_w(px(560.)).text_center().child(help)))
+            .children(next)
+            .when(can_try, |el| el.child(Button::new("reconnect").primary().label("Reconnect").on_click(cx.listener(|this, _, window, cx| this.reload(window, cx)))));
+        div().id("status").size_full().overflow_y_scroll().flex().flex_col().child(content)
     }
 }
 
@@ -605,8 +632,12 @@ impl Render for ClusterPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let main = pal(cx).main_background;
         let content = match &self.status {
-            Status::Connecting => self.render_status(None, cx).into_any_element(),
-            Status::Failed(error) => self.render_status(Some(error), cx).into_any_element(),
+            Status::Connecting | Status::Failed { .. } => self.render_status(cx).into_any_element(),
+            // The page, the panel and the tabs stay as they are for the time after that. In a terminal the user can log in again.
+            Status::Ready(_) if self.trouble().is_some_and(|t| t.hides_page) => {
+                let screen = self.shows_trouble(cx).then(|| div().flex_1().min_h_0().child(self.render_status(cx)));
+                div().size_full().flex().flex_col().children(screen).children(self.dock.clone()).into_any_element()
+            }
             Status::Ready(cluster) => {
                 let cluster = cluster.clone();
                 let blue = pal(cx).blue;
