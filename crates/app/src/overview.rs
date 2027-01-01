@@ -27,10 +27,12 @@ use crate::store::store;
 use crate::theme::{pal, tone};
 use crate::ui::{self, px};
 
-/// The user wants to change how the cluster finds its metrics.
+/// The user wants to change the settings of the cluster. The page opens at this part.
+#[derive(Clone, Copy)]
 pub enum OpenSettings {
-    Top,
-    /// The part with the accessible namespaces.
+    /// How the cluster finds its metrics.
+    Metrics,
+    /// The accessible namespaces.
     Namespaces,
 }
 
@@ -265,7 +267,7 @@ impl ClusterOverview {
                     .cursor_pointer()
                     .role(Role::Link)
                     .aria_label("Open cluster settings")
-                    .on_click(cx.listener(|_, _, _, cx| cx.emit(OpenSettings::Top)))
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(OpenSettings::Metrics)))
                     .child("Open cluster settings")
                     .test_support(),
             )

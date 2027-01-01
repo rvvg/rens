@@ -323,7 +323,7 @@ Keyboard shortcuts match Freelens, except for the shortcuts of the terminal. Sel
 - [x] System tray. Tests invoked menu items programmatically. Mouse clicks remain untested. When the window closes, Rens disconnects from clusters and stops port forwarding.
 - [x] Import data from kubeconfigs, Freelens and OpenLens. Rens asks at the first start. An import from the Welcome page only adds. Tests used artificial folders of both apps.
 - [~] Rens opens the last page, cluster and window again. A window without its display opens in the center. Tabs of the dock and the details of an object do not open again. Tests ran on macOS with one display.
-- [x] Connection loss. The bottom bar turns orange and shows when the connection dropped, the error, a countdown to the next attempt and a `Try now` button. Rows stay visible. Lists, logs and port forwarding resume automatically. Freelens has no equivalent bar.
+- [x] Connection loss. The bottom bar turns orange and shows when the connection dropped, the error, a countdown to the next attempt and a `Try now` button. Rows stay visible. After a refused or expired login, or after five failed attempts, an error page replaces the cluster, as in Freelens. The tabs at the bottom stay, and the page returns after a successful attempt. Lists, logs and port forwarding resume automatically. Freelens has no equivalent bar.
 - [~] System sleep. Rens starts reconnecting immediately on wake. Tests simulated a sleep event. Actual system sleep remains untested. Pod terminals do not reconnect automatically.
 
 ## Metrics and overviews
@@ -332,7 +332,7 @@ Tests ran on a kind cluster with Prometheus (chart `prometheus-community/prometh
 
 ### Untested cases
 
-- Real deployments of Lens, OpenShift, Stacklight, Prometheus Operator and Google Managed Prometheus. Tests only confirmed that Prometheus accepts all their queries.
+- Real deployments of Lens, OpenShift, Stacklight, Prometheus Operator, a VictoriaMetrics cluster with `vmselect` and Google Managed Prometheus. Tests only confirmed that Prometheus accepts all their queries.
 - Values on PersistentVolumeClaim and Ingress charts. The test cluster lacks these metrics, so the panel shows “Metrics not available at the moment”.
 - The “Specified limits are higher than node capacity!” warning and the kubelet version warning icon in the UI. A unit test covers the kubelet version rule.
 
@@ -340,6 +340,7 @@ Tests ran on a kind cluster with Prometheus (chart `prometheus-community/prometh
 
 - Rens connects data points with straight lines. Freelens draws smooth curves.
 - Overview tables do not retain column widths or sort order and have no column menu.
+- Rens also finds VictoriaMetrics, installed by its operator or its Helm charts. Freelens needs the address of its service.
 - Rens uses the direct Prometheus URL and token only for the OpenShift provider. Freelens continues using them after the user switches providers and the fields disappear.
 - Rens stops requesting metrics for clusters that are off screen. The API server request counter recorded zero Prometheus requests in 110 seconds.
 

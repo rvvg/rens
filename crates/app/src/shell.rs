@@ -414,8 +414,8 @@ impl Shell {
             let own = id.clone();
             self._subscriptions.push(cx.subscribe_in(&pane, window, move |this, _, place: &OpenSettings, window, cx| {
                 this.go(Page::Settings(own.clone()), window, cx);
-                if let (OpenSettings::Namespaces, Some(Ok(form))) = (place, this.form.clone().map(AnyView::downcast::<ClusterForm>)) {
-                    form.read(cx).show_namespaces();
+                if let Some(Ok(form)) = this.form.clone().map(AnyView::downcast::<ClusterForm>) {
+                    form.read(cx).show(*place);
                 }
             }));
             self.clusters.insert(id, pane);
@@ -689,7 +689,7 @@ impl Shell {
         let Page::Cluster(id) = &self.page else { return bar };
         let Some(pane) = self.clusters.get(id).cloned() else { return bar };
         let cluster = pane.read(cx);
-        let Some(trouble) = cluster.trouble() else { return bar };
+        let Some(trouble) = cluster.trouble().filter(|_| !cluster.shows_trouble(cx)) else { return bar };
         let since = format::local_time(trouble.since);
         let since = since.get(11..19).unwrap_or(&since);
         let next = cluster.next_try().map_or_else(|| "Connecting ...".to_owned(), |seconds| format!("Next try in {seconds} s."));
@@ -900,7 +900,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     use gpui_kit::{Decorations, Tiling};
     use gpui_kit::{AppContext, Entity, TestAppContext, WindowHandle, base::Root, test::TestWindowExt};
-    use super::{Page, Shell, Update};
+    use super::{ClusterForm, OpenSettings, Page, Shell, Update};
 
     /// The window of the app with an empty profile in the folder.
     fn open(profile: &std::path::Path, cx: &mut TestAppContext) -> (Entity<Shell>, WindowHandle<Root>) {
@@ -1071,6 +1071,32 @@ mod tests {
         cx.update(|cx| store.update(cx, |store, cx| store.add_clusters(entries.clone(), cx)));
         cx.run_until_parked();
         cx.update(|cx| assert!(shell.read(cx).page == Page::Catalog));
+    }
+
+    #[gpui_kit::test]
+    fn the_settings_open_at_the_part_that_the_user_needs(cx: &mut TestAppContext) {
+        let profile = tempfile::tempdir().unwrap();
+        let (shell, window) = open(profile.path(), cx);
+        let text = "clusters: [{name: c, cluster: {server: 'https://127.0.0.1:1'}}]\ncontexts: [{name: one, context: {cluster: c, user: u}}]\n";
+        let folder = cx.update(|cx| crate::store::store(cx).read(cx).kubeconfig_folder());
+        let entries = rens_core::kubeconfig::add_pasted(text, &folder).unwrap();
+        let id = entries[0].id.clone();
+        cx.update(|cx| crate::store::store(cx).update(cx, |store, cx| store.add_clusters(entries, cx)));
+        let mut top = |place: Option<OpenSettings>| {
+            cx.update_window(window.into(), |_, window, cx| shell.update(cx, |shell, cx| {
+                shell.go(Page::Catalog, window, cx);
+                shell.go(Page::Settings(id.clone()), window, cx);
+            })).unwrap();
+            let form = cx.update(|cx| shell.read(cx).form.clone().unwrap().downcast::<ClusterForm>().ok().unwrap());
+            if let Some(place) = place {
+                cx.update(|cx| form.read(cx).show(place));
+            }
+            // The first frame must already be at the right place.
+            cx.update_window(window.into(), |_, window, cx| window.render_frame(cx)).unwrap();
+            cx.update(|cx| form.read(cx).top())
+        };
+        let (start, namespaces, metrics) = (top(None), top(Some(OpenSettings::Namespaces)), top(Some(OpenSettings::Metrics)));
+        assert!(start == gpui_kit::px(0.) && namespaces < start && metrics < namespaces, "{start:?} {namespaces:?} {metrics:?}");
     }
 
     #[gpui_kit::test]
