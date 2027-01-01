@@ -442,7 +442,7 @@ impl ClusterPane {
         let page = cx.new(|cx| ClusterOverview::new(cluster, entry, source, window, cx));
         self._list_events = vec![
             cx.subscribe_in(&page, window, |this, _, event: &ListEvent, window, cx| this.on_link(event, window, cx)),
-            cx.subscribe(&page, |_, _, _: &OpenSettings, cx| cx.emit(OpenSettings::Top)),
+            cx.subscribe(&page, |_, _, place: &OpenSettings, cx| cx.emit(*place)),
         ];
         self.overview = Some(Overview::Cluster(page));
     }
