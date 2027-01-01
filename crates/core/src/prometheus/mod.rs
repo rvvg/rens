@@ -28,14 +28,15 @@ pub enum Provider {
     OpenShift,
     Operator,
     Stacklight,
+    Victoria,
     Gke,
 }
 
 impl Provider {
     /// In the order of detection. GKE has fewer numbers, so it is the last one.
-    pub const ALL: [Self; 7] = [Self::Helm14, Self::Helm, Self::Lens, Self::OpenShift, Self::Operator, Self::Stacklight, Self::Gke];
+    pub const ALL: [Self; 8] = [Self::Helm14, Self::Helm, Self::Lens, Self::OpenShift, Self::Operator, Self::Stacklight, Self::Victoria, Self::Gke];
 
-    /// The name in the settings, the same as in Freelens.
+    /// The name in the settings, the same as in Freelens. Freelens does not know `VictoriaMetrics`.
     pub fn id(self) -> &'static str {
         match self {
             Self::Helm14 => "helm14",
@@ -44,6 +45,7 @@ impl Provider {
             Self::OpenShift => "openshift",
             Self::Operator => "operator",
             Self::Stacklight => "stacklight",
+            Self::Victoria => "victoria-metrics",
             Self::Gke => "gke",
         }
     }
@@ -56,6 +58,7 @@ impl Provider {
             Self::OpenShift => "OpenShift",
             Self::Operator => "Prometheus Operator",
             Self::Stacklight => "Stacklight",
+            Self::Victoria => "VictoriaMetrics",
             Self::Gke => "Google Managed Prometheus",
         }
     }
@@ -193,7 +196,7 @@ impl Prometheus {
             && (!own.service.is_empty() || !direct.is_empty())
         {
             // The user knows better than a probe.
-            let place = Place { provider, namespace: own.namespace, service: own.service, port: own.port.into(), cluster: None };
+            let place = Place { provider, namespace: own.namespace, service: own.service, port: own.port.into(), prefix: "", cluster: None };
             if direct.is_empty() {
                 return Ok((self.behind_api(place), true));
             }
@@ -233,8 +236,8 @@ impl Prometheus {
     fn behind_api(&self, place: Place) -> Found {
         let own = self.settings.prometheus.as_ref();
         let https = if own.is_some_and(|own| own.https) { "https:" } else { "" };
-        let prefix = own.map_or("", |own| own.prefix.trim_end_matches('/'));
-        let Place { provider, namespace, service, port, cluster } = place;
+        let Place { provider, namespace, service, port, prefix, cluster } = place;
+        let prefix = own.map(|own| own.prefix.trim_end_matches('/')).filter(|own| !own.is_empty()).unwrap_or(prefix);
         Found { provider, client: self.client.clone(), path: format!("/api/v1/namespaces/{namespace}/services/{https}{service}:{port}/proxy{prefix}"), cluster }
     }
 
@@ -357,6 +360,8 @@ struct Place {
     namespace: String,
     service: String,
     port: i32,
+    /// The start of the path that this kind of service needs. The one from the settings wins.
+    prefix: &'static str,
     cluster: Option<String>,
 }
 
@@ -437,7 +442,7 @@ impl Services {
 async fn find(services: &Services, provider: Provider) -> Vec<Place> {
     let place = |service: Service, port: Option<i32>, cluster| {
         let port = port.or_else(|| Some(service.spec.as_ref()?.ports.as_ref()?.first()?.port))?;
-        Some(Place { provider, namespace: service.metadata.namespace?, service: service.metadata.name?, port, cluster })
+        Some(Place { provider, namespace: service.metadata.namespace?, service: service.metadata.name?, port, prefix: "", cluster })
     };
     let all = |found: Vec<Service>| found.into_iter().filter_map(|service| place(service, None, None)).collect();
     match provider {
@@ -451,6 +456,18 @@ async fn find(services: &Services, provider: Provider) -> Vec<Place> {
             let mut found = services.labelled("prometheus-server").await;
             found.extend(services.labelled("stacklight").await);
             all(found)
+        }
+        // The operator and the Helm charts have different labels.
+        Provider::Victoria => {
+            let named = |name: &'static str| async move { services.labelled(&format!("app.kubernetes.io/name={name}")).await };
+            let (single, chart, mut select, parts) = tokio::join!(named("vmsingle"), named("victoria-metrics-single"), named("vmselect"), named("victoria-metrics-cluster"));
+            // The chart of the cluster gives one name to all its parts. Its older versions have the part in `app`.
+            let is_select = |service: &Service| ["app.kubernetes.io/component", "app"].iter().any(|label| service.metadata.labels.as_ref().and_then(|own| own.get(*label)).is_some_and(|part| part == "vmselect"));
+            select.extend(parts.into_iter().filter(is_select));
+            let mut found: Vec<Place> = all(single.into_iter().chain(chart).collect());
+            // shortcut: only the numbers of the tenant 0, the others need the path in the settings.
+            found.extend(all(select).into_iter().map(|place| Place { prefix: "/select/0/prometheus", ..place }));
+            found
         }
         Provider::Gke => {
             let mut candidates = Vec::new();
@@ -647,6 +664,37 @@ mod tests {
         assert!(ask().is_err());
         assert!(ask().is_ok());
         assert_eq!(chosen(&source).as_deref(), Ok("b/two:9090"));
+    }
+
+    #[test]
+    fn victoria_metrics_of_the_operator_and_of_the_charts() {
+        let name = "app.kubernetes.io/name";
+        let part = "app.kubernetes.io/component";
+        let cases = [
+            (json!({name: "vmsingle", "managed-by": "vm-operator"}), 8428, Some("")),
+            (json!({name: "victoria-metrics-single", part: "server"}), 8428, Some("")),
+            (json!({name: "vmselect", "managed-by": "vm-operator"}), 8481, Some("/select/0/prometheus")),
+            (json!({name: "victoria-metrics-cluster", part: "vmselect"}), 8481, Some("/select/0/prometheus")),
+            (json!({name: "victoria-metrics-cluster", "app": "vmselect"}), 8481, Some("/select/0/prometheus")),
+            // These take numbers and give none, and the last one has only logs.
+            (json!({name: "victoria-metrics-cluster", part: "vminsert"}), 8480, None),
+            (json!({name: "victoria-metrics-operator"}), 8080, None),
+            (json!({name: "vm-logs", part: "server"}), 9428, None),
+        ];
+        for (labels, port, prefix) in cases {
+            for own in ["", "/select/7/prometheus/"] {
+                let service = json!({"metadata": {"name": "vm", "namespace": "m", "labels": labels}, "spec": {"ports": [{"port": port}]}});
+                let list = json!({"apiVersion": "v1", "kind": "ServiceList", "metadata": {}, "items": [service]}).to_string();
+                // With a list of one namespace Rens looks at the labels itself.
+                let (source, _) = source(&[], move |what| (what == "/api/v1/namespaces/m/services").then(|| (200, list.clone())));
+                let settings = ClusterPreferences { prometheus: Some(PrometheusService { prefix: own.into(), ..Default::default() }), ..ClusterPreferences::default() };
+                let source = Prometheus::new(source.client.clone(), settings);
+                *source.places.lock().unwrap() = Some(Query { namespaces: vec!["m".into()], ..Query::default() });
+                let found = RUNTIME.block_on(source.found()).ok().map(|found| (found.provider, found.path.clone()));
+                let prefix = prefix.map(|prefix| if own.is_empty() { prefix } else { own.trim_end_matches('/') });
+                assert_eq!(found, prefix.map(|prefix| (Provider::Victoria, format!("/api/v1/namespaces/m/services/vm:{port}/proxy{prefix}"))), "{labels} {own}");
+            }
+        }
     }
 
     #[test]

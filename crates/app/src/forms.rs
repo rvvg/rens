@@ -19,6 +19,7 @@ use rens_core::theme::{ACCENTS, Color};
 
 use crate::cluster::display_name;
 use crate::preferences::hex;
+use crate::overview::OpenSettings;
 use crate::store::{settings_of, store};
 use crate::theme::{hsla, pal};
 use crate::ui::{self, px};
@@ -264,10 +265,20 @@ impl ClusterForm {
         Self { entry, inputs, pickers, scroll: ScrollHandle::new(), _changes }
     }
 
-    pub fn show_namespaces(&self) {
-        if let Some(ix) = PARTS.iter().position(|(title, _)| *title == "Namespaces") {
+    /// Scrolls to a part. The head of the page is before the parts, and the metrics are after them.
+    pub fn show(&self, place: OpenSettings) {
+        let part = match place {
+            OpenSettings::Namespaces => PARTS.iter().position(|(title, _)| *title == "Namespaces"),
+            OpenSettings::Metrics => Some(PARTS.len()),
+        };
+        if let Some(ix) = part {
             self.scroll.scroll_to_top_of_item(ix + 1);
         }
+    }
+
+    #[cfg(test)]
+    pub fn top(&self) -> Pixels {
+        self.scroll.offset().y
     }
 
     fn change(&self, cx: &mut Context<Self>, change: impl FnOnce(&mut ClusterSettings)) {

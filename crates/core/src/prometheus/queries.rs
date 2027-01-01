@@ -18,7 +18,9 @@ pub(super) fn text(provider: Provider, cluster: Option<&str>, scope: &Scope, nam
         Provider::Helm14 => like_lens(&Labels { node: "kubernetes_node", memory_by: "kubernetes_name", rate: "5m" }, scope, name, mountpoints),
         Provider::Helm => like_lens(&Labels { node: "node", memory_by: "component", rate: "5m" }, scope, name, mountpoints),
         Provider::Stacklight => like_lens(&Labels { node: "node", memory_by: "kubernetes_name", rate: "1m" }, scope, name, mountpoints),
-        Provider::Operator | Provider::OpenShift => like_operator(scope, name, mountpoints),
+        Provider::Operator | Provider::OpenShift => like_operator("instance", scope, name, mountpoints),
+        // The same labels, but only `node` has the name of the node. Its `instance` is an address.
+        Provider::Victoria => like_operator("node", scope, name, mountpoints),
         Provider::Gke => gke(cluster, scope, name),
     }
 }
@@ -140,7 +142,8 @@ fn objects(scope: &Scope, name: &str, rate: &str, operator: bool) -> Option<Stri
 }
 
 /// The node exporter of the operator has no label with the node, so the pod of the exporter gives it.
-fn like_operator(scope: &Scope, name: &str, mountpoints: &str) -> Option<String> {
+/// `node` is the label with the name of the node in the series of the containers.
+fn like_operator(node: &str, scope: &Scope, name: &str, mountpoints: &str) -> Option<String> {
     const RATE: &str = "1m";
     let (resource, what) = split(name);
     let node_of_pod = |selector: &str| format!("topk by (namespace, pod) (1, max by (namespace, pod, node) (kube_pod_info{selector}))");
@@ -154,7 +157,7 @@ fn like_operator(scope: &Scope, name: &str, mountpoints: &str) -> Option<String>
             let join = format!(" * on (pod,namespace) group_left(node) {}", node_of_pod(&selector));
             Some(match name {
                 "memoryUsage" => format!("sum({memory}{join})"),
-                "workloadMemoryUsage" => format!(r#"sum(container_memory_working_set_bytes{{container!="",image!=""{}}}) by (component)"#, more("instance")),
+                "workloadMemoryUsage" => format!(r#"sum(container_memory_working_set_bytes{{container!="",image!=""{}}}) by (component)"#, more(node)),
                 "cpuUsage" => format!("sum({cpu}{join})"),
                 "podUsage" => format!(r#"sum({{__name__=~"kubelet_running_pod_count|kubelet_running_pods"{}}})"#, more("node")),
                 "fsSize" | "fsUsage" => format!("sum({}{join})", disk()),
@@ -343,6 +346,21 @@ mod tests {
             }
             assert_eq!(text("cpuUsage"), "");
         }
+    }
+
+    #[test]
+    fn victoria_metrics_has_the_name_of_the_node_in_another_label() {
+        let mut others = Vec::new();
+        for number in ["0", "1", "2", "3", "4", "5", "6", "7"] {
+            let (scope, mountpoints) = case(number);
+            for name in ["memoryUsage", "workloadMemoryUsage", "memoryRequests", "cpuUsage", "podUsage", "fsUsage", "networkReceive", "diskUsage", "bytesSentSuccess"] {
+                let [own, operator] = [Provider::Victoria, Provider::Operator].map(|provider| text(provider, None, &scope, name, mountpoints));
+                if own != operator {
+                    others.push((number, own.unwrap_or_default()));
+                }
+            }
+        }
+        assert_eq!(others, [("1", r#"sum(container_memory_working_set_bytes{container!="",image!="",node=~"n1|n2"}) by (component)"#.to_owned())]);
     }
 
     #[test]
