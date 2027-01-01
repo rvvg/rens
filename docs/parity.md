@@ -332,7 +332,7 @@ Tests ran on a kind cluster with Prometheus (chart `prometheus-community/prometh
 
 ### Untested cases
 
-- Real deployments of Lens, OpenShift, Stacklight, Prometheus Operator, VictoriaMetrics and Google Managed Prometheus. Tests only confirmed that Prometheus accepts all their queries.
+- Real deployments of Lens, OpenShift, Stacklight, Prometheus Operator, a VictoriaMetrics cluster with `vmselect` and Google Managed Prometheus. Tests only confirmed that Prometheus accepts all their queries.
 - Values on PersistentVolumeClaim and Ingress charts. The test cluster lacks these metrics, so the panel shows “Metrics not available at the moment”.
 - The “Specified limits are higher than node capacity!” warning and the kubelet version warning icon in the UI. A unit test covers the kubelet version rule.
 
