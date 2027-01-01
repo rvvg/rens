@@ -332,7 +332,7 @@ Tests ran on a kind cluster with Prometheus (chart `prometheus-community/prometh
 
 ### Untested cases
 
-- Real deployments of Lens, OpenShift, Stacklight, Prometheus Operator and Google Managed Prometheus. Tests only confirmed that Prometheus accepts all their queries.
+- Real deployments of Lens, OpenShift, Stacklight, Prometheus Operator, VictoriaMetrics and Google Managed Prometheus. Tests only confirmed that Prometheus accepts all their queries.
 - Values on PersistentVolumeClaim and Ingress charts. The test cluster lacks these metrics, so the panel shows “Metrics not available at the moment”.
 - The “Specified limits are higher than node capacity!” warning and the kubelet version warning icon in the UI. A unit test covers the kubelet version rule.
 
@@ -340,6 +340,7 @@ Tests ran on a kind cluster with Prometheus (chart `prometheus-community/prometh
 
 - Rens connects data points with straight lines. Freelens draws smooth curves.
 - Overview tables do not retain column widths or sort order and have no column menu.
+- Rens also finds VictoriaMetrics, installed by its operator or its Helm charts. Freelens needs the address of its service.
 - Rens uses the direct Prometheus URL and token only for the OpenShift provider. Freelens continues using them after the user switches providers and the fields disappear.
 - Rens stops requesting metrics for clusters that are off screen. The API server request counter recorded zero Prometheus requests in 110 seconds.
 
