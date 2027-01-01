@@ -49,7 +49,7 @@ keyboard shortcuts while using less memory and CPU. That's why I built Rens in R
 - **Operations:** scale, restart, cordon, drain, trigger a CronJob and forward ports.
 - **Metrics:** charts and overviews from Prometheus or metrics-server.
 - **Helm:** repositories, charts, installation, upgrades and rollbacks.
-- **Connection loss:** a status bar shows the error and the time of the next attempt. Lists, logs and port forwarding resume without a restart.
+- **Connection loss:** a status bar shows the error and the time of the next attempt. If your login expires or five attempts fail, the error replaces the page. Lists, logs and port forwarding resume without a restart.
 - **Appearance:** the Freelens themes, your own themes, accent colors and zoom.
 
 ## Rens and Freelens
@@ -64,7 +64,7 @@ Rens keeps the layout, the themes and the keyboard shortcuts of
 | Size on disk, macOS | 36 MB | 587 MB, with `kubectl` and `helm` |
 | Connection to the cluster | Directly to the Kubernetes API | Through a local proxy program |
 | `kubectl` and `helm` | Uses the programs in `PATH`, or downloads them where supported. To view a cluster you need neither. `kubectl` runs terminals, debug containers and drain | Included |
-| Lost connection | Status bar with a countdown and `Try now` | No such bar |
+| Lost connection | Status bar with a countdown and `Try now`, then an error page | Error page |
 | Somebody else changed the same field | Shows both versions and asks | Sends your change without a question |
 | Extensions and marketplace | No | Yes |
 | Editor minimap | No | Yes |

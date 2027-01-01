@@ -8,6 +8,10 @@ pub struct Trouble {
     pub error: SharedString,
     /// The kubeconfig has another address. What is open here must not change the cluster there.
     pub moved: bool,
+    /// The cluster does not accept the user, or a program did not get the credentials.
+    pub(super) is_login: bool,
+    /// Nobody expects the connection back soon, so the error stands in place of the page until the connection works.
+    pub(super) hides_page: bool,
     tries: usize,
 }
 
@@ -59,8 +63,9 @@ impl Health {
 
     /// The connection is broken, and a new one is on its way.
     fn lose(&mut self, error: String) {
-        let since = self.trouble.as_ref().map_or_else(now, |t| t.since);
-        self.trouble = Some(Trouble { since, error: error.into(), moved: false, tries: 0 });
+        let (since, hides_page) = self.trouble.as_ref().map_or_else(|| (now(), false), |t| (t.since, t.hides_page));
+        // Only a try to connect can tell a refused login from a network that is gone.
+        self.trouble = Some(Trouble { since, error: error.into(), moved: false, is_login: false, hides_page, tries: 0 });
     }
 
     /// Notes the result of a check or of a try to connect. `true` when the user must see it.
@@ -68,11 +73,17 @@ impl Health {
         (self.checking, self.checked) = (false, Instant::now());
         let old = self.trouble.take();
         let changed = old.is_some() || result.is_err();
-        self.trouble = result.err().map(|error| Trouble {
-            since: old.as_ref().map_or_else(now, |t| t.since),
-            moved: matches!(error, rens_core::Error::Moved(_)),
-            error: error.to_string().into(),
-            tries: old.map_or(0, |t| t.tries + 1),
+        self.trouble = result.err().map(|error| {
+            let (moved, is_login) = (matches!(error, rens_core::Error::Moved(_)), matches!(error, rens_core::Error::Login(_)));
+            let tries = old.as_ref().map_or(0, |t| t.tries + 1);
+            Trouble {
+                since: old.as_ref().map_or_else(now, |t| t.since),
+                moved,
+                is_login,
+                hides_page: !moved && (is_login || tries >= DELAYS.len() || old.is_some_and(|t| t.hides_page)),
+                error: error.to_string().into(),
+                tries,
+            }
         });
         changed
     }
@@ -123,7 +134,7 @@ impl ClusterPane {
         let (progress, mut texts) = mpsc::unbounded::<String>();
         self._connect = cx.spawn_in(window, async move |this, cx| {
             let work = async move {
-                let env = env.await.map_err(|e| e.to_string())?;
+                let env = env.await.map_err(|e| rens_core::Error::Invalid(e.to_string()))?;
                 let connected = ask(async move {
                     connect(&entry.path, &entry.context, &settings, &env, |text| {
                         // The screen can be closed before the connection is ready.
@@ -131,7 +142,7 @@ impl ClusterPane {
                     })
                     .await
                 });
-                connected.await.map_err(|e| e.to_string())
+                connected.await
             };
             let show = async {
                 while let Some(text) = texts.next().await {
@@ -153,7 +164,7 @@ impl ClusterPane {
                         this.reopen(window, cx);
                         this.preload(cx);
                     }
-                    Err(error) => this.status = Status::Failed(error.into()),
+                    Err(error) => this.status = Status::Failed { is_login: matches!(error, rens_core::Error::Login(_)), error: error.to_string().into() },
                 }
                 cx.notify();
             });
@@ -346,6 +357,11 @@ impl ClusterPane {
         self.health.trouble.as_ref()
     }
 
+    /// The error stands in place of the page. Tabs in full size leave no room for it.
+    pub fn shows_trouble(&self, cx: &App) -> bool {
+        self.trouble().is_some_and(|t| t.hides_page) && !self.dock.as_ref().is_some_and(|d| d.read(cx).is_full())
+    }
+
     /// Seconds until the next try to connect. `None` while a try runs.
     pub fn next_try(&self) -> Option<u64> {
         (!self.health.checking).then(|| self.health.left(self.is_seen()))
@@ -360,7 +376,7 @@ impl ClusterPane {
         match &self.status {
             Status::Ready(_) if awake || self.health.left(self.is_seen()) == 0 => self.try_link(awake, window, cx),
             // Perhaps there was no network before.
-            Status::Failed(_) if awake => self.connect(window, cx),
+            Status::Failed { .. } if awake => self.connect(window, cx),
             _ => {}
         }
     }
@@ -496,6 +512,8 @@ mod tests {
         told: AtomicBool,
         granted: AtomicBool,
         refused: AtomicUsize,
+        /// The server does not accept the user.
+        expired: AtomicBool,
     }
 
     fn api_server(role: Arc<Role>) -> String {
@@ -530,6 +548,10 @@ mod tests {
             let version = json!({"groupVersion": "example.com/v1", "version": "v1"});
             let mut status = 200;
             let out = match path {
+                _ if role.expired.load(Ordering::Relaxed) => {
+                    status = 401;
+                    json!({"kind": "Status", "apiVersion": "v1", "status": "Failure", "message": "Unauthorized", "reason": "Unauthorized", "code": 401})
+                }
                 "/version" => json!({"major": "1", "minor": "35", "gitVersion": "v1.35.0", "gitCommit": "", "gitTreeState": "", "buildDate": "", "goVersion": "", "compiler": "", "platform": ""}),
                 "/api" => json!({"kind": "APIVersions", "versions": ["v1"], "serverAddressByClientCIDRs": []}),
                 "/apis" => json!({"kind": "APIGroupList", "apiVersion": "v1", "groups": [{"name": "example.com", "versions": [version], "preferredVersion": version}]}),
@@ -726,6 +748,67 @@ mod tests {
         open("/Secret", cx);
         wait(&pane, cx, "second reason", |pane, cx| reason(pane, cx).is_some());
         assert_eq!(role.refused.load(Ordering::Relaxed), 2);
+    }
+
+    #[gpui_kit::test]
+    fn a_refused_login_stands_in_place_of_the_page(cx: &mut TestAppContext) {
+        let profile = tempfile::tempdir().unwrap();
+        let role = Arc::new(Role::default());
+        role.told.store(true, Ordering::Relaxed);
+        let (pane, window) = connected(profile.path(), &role, "/Service", cx);
+        wait(&pane, cx, "service", |pane, cx| rows(pane, cx) == ["web"] && !pane.checks);
+        let list = cx.update(|cx| pane.read(cx).list.as_ref().unwrap().entity_id());
+        let screen = |cx: &mut TestAppContext| {
+            cx.update_window(window.into(), |_, window, cx| {
+                window.render_frame(cx);
+                (window.find_all("connection-error").len(), window.find_all(CLUSTER).len())
+            }).unwrap()
+        };
+        assert_eq!(screen(cx), (0, 1));
+
+        role.expired.store(true, Ordering::Relaxed);
+        cx.update_window(window.into(), |_, window, cx| pane.update(cx, |pane, cx| pane.try_link(false, window, cx))).unwrap();
+        wait(&pane, cx, "refused login", |pane, _| pane.trouble().is_some_and(|t| t.is_login) && pane.next_try().is_some());
+        cx.update(|cx| {
+            let pane = pane.read(cx);
+            assert_eq!(pane.trouble().unwrap().error, "The API server answered 401: Unauthorized");
+            assert!(pane.shows_trouble(cx));
+        });
+        assert_eq!(screen(cx), (1, 0));
+
+        // The user logs in again. The same list goes on.
+        role.expired.store(false, Ordering::Relaxed);
+        cx.update_window(window.into(), |_, window, cx| window.click("reconnect", cx)).unwrap();
+        wait(&pane, cx, "connection", |pane, cx| pane.trouble().is_none() && rows(pane, cx) == ["web"]);
+        cx.update(|cx| assert_eq!(pane.read(cx).list.as_ref().unwrap().entity_id(), list));
+        assert_eq!(screen(cx), (0, 1));
+    }
+
+    #[test]
+    fn the_error_takes_the_page_when_the_connection_does_not_come_back() {
+        let hides = |health: &Health| health.trouble.as_ref().is_some_and(|t| t.hides_page);
+        let network = || Err(Error::Kube("no network".into()));
+        // A lost network gets five tries.
+        let mut health = Health::default();
+        health.lose("lost".into());
+        assert!(!hides(&health));
+        let hidden: Vec<_> = (0..5).map(|_| { health.end(network()); hides(&health) }).collect();
+        assert_eq!(hidden, [false, false, false, false, true]);
+        health.end(Ok(()));
+        assert!(!hides(&health));
+
+        // A refused login gets one. Then the old page does not come back for another error or after a sleep.
+        health.lose("401".into());
+        assert!(!hides(&health));
+        health.end(Err(Error::Login("401".into())));
+        assert!(hides(&health));
+        health.end(network());
+        assert!(hides(&health));
+        health.lose("The computer was asleep.".into());
+        assert!(hides(&health));
+        // The bar offers the new address.
+        health.end(Err(Error::Moved("other".into())));
+        assert!(!hides(&health));
     }
 
     #[test]

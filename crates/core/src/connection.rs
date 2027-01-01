@@ -21,6 +21,7 @@ use tracing::{Instrument, Span, debug, info, info_span, warn};
 
 use crate::shell_env::Env;
 use crate::state::ClusterSettings;
+use crate::error::login_error;
 use crate::{Error, Result, kubeconfig};
 
 /// How long the API server can take to say its version. It answers this from memory.
@@ -135,7 +136,7 @@ impl Connection {
         self.state.borrow().number
     }
 
-    /// Whether the API server answers. An answer that says no is an answer too.
+    /// Whether the API server answers and accepts the user. Another answer that says no is an answer too.
     pub async fn check(&self) -> Result<()> {
         let client = self.state.borrow().client.clone();
         answers(&client.ok_or_else(|| Error::Kube("there is no connection".into()))?).await
@@ -152,7 +153,7 @@ impl Connection {
     pub async fn restore(&self) -> Result<()> {
         let server = self.state.borrow().server.clone();
         let login = tokio::time::timeout(LOGIN, new_client(&self.recipe, Some(&server), |_| ()).instrument(self.span.clone())).await;
-        let Made { client, file, server, .. } = login.map_err(|_| Error::Kube(format!("the credentials did not come in {} s", LOGIN.as_secs())))??;
+        let Made { client, file, server, .. } = login.map_err(|_| Error::Login(format!("the credentials did not come in {} s", LOGIN.as_secs())))??;
         answers(&client).await?;
         self.state.send_modify(|state| *state = State { client: Some(client), number: state.number + 1, file, server });
         info!(parent: &self.span, "connected again");
@@ -162,25 +163,19 @@ impl Connection {
 
 /// The text for the log. The error of a login program has all that the program printed, and that can be a token.
 fn without_login(error: &kube::Error) -> String {
-    let mut cause: Option<&(dyn std::error::Error + 'static)> = Some(error);
-    while let Some(error) = cause {
-        if error.is::<AuthError>() || matches!(error.downcast_ref(), Some(kube::Error::Auth(_))) {
-            return "cannot get the credentials".into();
-        }
-        cause = error.source();
-    }
-    error.to_string()
+    if login_error(error).is_some() { "cannot get the credentials".into() } else { error.to_string() }
 }
 
 /// The error of kube does not name the program.
 fn not_started(program: &str, cause: &std::io::Error) -> Error {
     let place = if program.contains(std::path::MAIN_SEPARATOR) { "" } else { ". Rens looks for it in the PATH of the login shell" };
-    Error::Kube(format!("cannot start {program}, which gets the credentials: {cause}{place}"))
+    Error::Login(format!("cannot start {program}, which gets the credentials: {cause}{place}"))
 }
 
 async fn answers(client: &Client) -> Result<()> {
     match tokio::time::timeout(ANSWER, client.apiserver_version()).await {
-        Ok(Ok(_) | Err(kube::Error::Api(_))) => Ok(()),
+        Ok(Ok(_)) => Ok(()),
+        Ok(Err(kube::Error::Api(status))) if status.code != 401 => Ok(()),
         Ok(Err(error)) => Err(error.into()),
         Err(_) => Err(Error::Kube(format!("the API server did not answer in {} s", ANSWER.as_secs()))),
     }
@@ -365,6 +360,32 @@ pub mod tests {
     }
 
     #[test]
+    fn only_a_refused_login_is_no_connection() {
+        for (code, is_accepted) in [(200, true), (401, false), (403, true), (500, true)] {
+            let answer = serde_json::json!({"kind": "Status", "apiVersion": "v1", "status": "Failure", "message": "no", "reason": "No", "code": code,
+                "major": "1", "minor": "35", "gitVersion": "v1.35.0", "gitCommit": "", "gitTreeState": "", "buildDate": "", "goVersion": "", "compiler": "", "platform": ""});
+            let client = server_with_status(move |_| (code, futures::stream::iter([Ok(answer.to_string())]).boxed()));
+            match RUNTIME.block_on(connection(client).check()) {
+                Ok(()) => assert!(is_accepted, "{code}"),
+                Err(Error::Login(text)) => assert!(!is_accepted && text == "The API server answered 401: no", "{code} {text}"),
+                Err(error) => panic!("{code} {error}"),
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_error_of_a_login_program_is_readable() {
+        use std::os::unix::process::ExitStatusExt as _;
+        let failed = || AuthError::AuthExecRun { cmd: "gcp".into(), out: std::process::Output { status: std::process::ExitStatus::from_raw(256), stdout: Vec::new(), stderr: b"log in again\n".to_vec() }.into() };
+        // A program that runs later, to renew the token, gives the second one.
+        for error in [kube::Error::Auth(failed()), kube::Error::Service(failed().into())] {
+            let error = Error::from(error);
+            assert!(matches!(&error, Error::Login(text) if text.starts_with("gcp could not get credentials") && text.ends_with(": log in again")), "{error}");
+        }
+    }
+
+    #[test]
     fn a_login_program_that_does_not_start_is_named() {
         let dir = crate::files::tests::TempDir::new("login-program");
         // The port must answer, because the program starts only after that.
@@ -380,7 +401,9 @@ pub mod tests {
             });
             std::fs::write(&path, config.to_string()).unwrap();
             let made = RUNTIME.block_on(Connection::open(&path, "one", &ClusterSettings::default(), &Env::new(), |_| ()));
-            let error = made.err().unwrap().to_string();
+            let error = made.err().unwrap();
+            assert!(matches!(error, Error::Login(_)));
+            let error = error.to_string();
             assert!(error.contains(program) && !error.contains("t0ken"), "{error}");
             assert_eq!(error.contains("PATH of the login shell"), has_place, "{error}");
         }
